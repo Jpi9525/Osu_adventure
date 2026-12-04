@@ -1,4 +1,3 @@
-
 //Librerias
 #include "raylib.h"
 #include <math.h>
@@ -13,7 +12,7 @@
 #define NUM_PAREDES 4
 
 
-// Estructuras
+//Estructuras
 typedef struct Heroe
 {
     Vector3 pos; //posicion del centro del heroe
@@ -23,8 +22,8 @@ typedef struct Heroe
 
 typedef struct Pared
 {
-    Vector3 centro;     // centro de la caja
-    Vector3 tam;        // ancho (x), alto (y), largo (z)
+    Vector3 centro;     //centro de la caja
+    Vector3 tam;        //ancho (x), alto (y), largo (z)
     Color color;
 } Pared;
 
@@ -56,6 +55,12 @@ static const Vector3 DERECHA  = {0.7071f, 0.0f, -0.7071f};
 
 //La distancia fija de la camara al heroe (para seguirlo)
 static const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f};
+
+//Variables del menu principal
+#define NUM_OPCIONES 3
+static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Salir"}; //el texto de cada boton
+static int opcion_menu = 0; //la opcion que esta seleccionada ahorita (0, 1 o 2)
+static int salir = 0; //se pone en 1 cuando eligen "Salir" y eso termina el ciclo principal
 
 
 //Colisiones del heroe con las paredes
@@ -188,7 +193,120 @@ void dibujar_exploracion(void)
     EndMode3D();
 
     // Texto 2D encima de la escena
-    DrawText("WASD: moverse   ESC: salir", 10, 10, 20, RAYWHITE);
+    DrawText("WASD: moverse", 10, 10, 20, RAYWHITE);
+}
+
+
+//Estado: MENU
+
+//Devuelve el rectangulo de la pantalla que ocupa el boton numero i.
+//Lo usamos para dibujar el boton y para saber si el mouse esta encima de el.
+Rectangle rect_opcion(int i)
+{
+    //x: centrado (mitad de la ventana menos la mitad del ancho del boton)
+    //y: el primer boton en 330 y cada uno 70 pixeles mas abajo que el anterior
+    return (Rectangle){ANCHO_VENTANA / 2 - 160, 330 + i * 70, 320, 54};
+}
+
+//Hace lo que dice la opcion que se eligio
+void elegir_opcion(int opcion)
+{
+    if (opcion == 0) //Iniciar historia
+    {
+        pila_push(&pila, ESTADO_CINEMATICA); //metemos la cinematica encima del menu
+    }
+    else if (opcion == 1) //Jugar
+    {
+        reiniciar_mundo(); //el heroe empieza de nuevo en el centro
+        pila_push(&pila, ESTADO_EXPLORACION); //metemos la exploracion encima del menu
+    }
+    else //Salir
+    {
+        salir = 1;
+    }
+}
+
+void actualizar_menu(void)
+{
+    //Teclado: flechas o W/S para moverse entre opciones.
+    //El % (modulo) hace que al bajar desde la ultima regrese a la primera, y al reves.
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
+    {
+        opcion_menu = (opcion_menu + 1) % NUM_OPCIONES;
+    }
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W))
+    {
+        opcion_menu = (opcion_menu + NUM_OPCIONES - 1) % NUM_OPCIONES;
+    }
+
+    //Enter o espacio eligen la opcion seleccionada
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE))
+    {
+        elegir_opcion(opcion_menu);
+    }
+
+    //Mouse: si esta encima de un boton lo selecciona, y si da clic lo elige
+    Vector2 mouse = GetMousePosition();
+    for (int i = 0; i < NUM_OPCIONES; i++)
+    {
+        if (CheckCollisionPointRec(mouse, rect_opcion(i))) //el punto del mouse esta dentro del boton?
+        {
+            opcion_menu = i;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                elegir_opcion(i);
+            }
+        }
+    }
+}
+
+void dibujar_menu(void)
+{
+    //Titulo centrado: MeasureText dice cuantos pixeles mide el texto, y le restamos la mitad al centro
+    const char *titulo = "OSU ADVENTURE";
+    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 70) / 2, 150, 70, PINK);
+
+    const char *subtitulo = "La mascara de la mala suerte";
+    DrawText(subtitulo, ANCHO_VENTANA / 2 - MeasureText(subtitulo, 24) / 2, 235, 24, LIGHTGRAY);
+
+    //Los botones
+    for (int i = 0; i < NUM_OPCIONES; i++)
+    {
+        Rectangle r = rect_opcion(i);
+        int elegida = (i == opcion_menu); //1 si este es el boton seleccionado
+
+        //Fondo y borde del boton (morado y dorado si esta seleccionado, gris si no)
+        DrawRectangleRec(r, elegida ? (Color){90, 60, 140, 255} : (Color){50, 50, 65, 255});
+        DrawRectangleLinesEx(r, 2, elegida ? PINK : GRAY);
+
+        //Texto del boton centrado dentro del rectangulo
+        int ancho_texto = MeasureText(OPCIONES_MENU[i], 28);
+        DrawText(OPCIONES_MENU[i], (int)(r.x + r.width / 2 - ancho_texto / 2), (int)(r.y + 13), 28, elegida ? PINK : RAYWHITE);
+    }
+
+    DrawText("Flechas o mouse para elegir, Enter para aceptar", 10, ALTO_VENTANA - 30, 20, GRAY);
+}
+
+
+//Estado: CINEMATICA
+//Por ahora solo muestra un aviso, la cinematica de verdad se hace despues
+
+void actualizar_cinematica(void)
+{
+    //Enter o ESC quitan la cinematica de la pila y queda el menu en el tope
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE))
+    {
+        pila_pop(&pila);
+    }
+}
+
+void dibujar_cinematica(void)
+{
+    const char *aviso = "Aqui ira la cinematica";
+    DrawText(aviso, ANCHO_VENTANA / 2 - MeasureText(aviso, 40) / 2, 320, 40, RAYWHITE);
+
+    const char *ayuda = "Enter: regresar al menu";
+    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 20) / 2, 380, 20, GRAY);
 }
 
 
@@ -201,17 +319,19 @@ int main(void)
     //60 fps para que se vea fluido
     SetTargetFPS(60);
 
+    //Por defecto raylib cierra la ventana con ESC. Lo quitamos para que solo se salga con la opcion "Salir"
+    SetExitKey(KEY_NULL);
+
     //Ponemos al heroe y a la camara en su lugar
     reiniciar_mundo();
 
-    //Creamos la pila vacia y metemos el primer estado.
-    //Por ahora el juego arranca directo en la exploracion (en el siguiente commit arrancara en el menu)
+    //Creamos la pila vacia y metemos el primer estado: el juego arranca en el menu principal
     pila_iniciar(&pila);
-    pila_push(&pila, ESTADO_EXPLORACION);
+    pila_push(&pila, ESTADO_MENU);
 
-    //Este es el ciclo principal del juego y se repite hasta cerrar la ventana o presionar ESC
+    //Este es el ciclo principal del juego y se repite hasta cerrar la ventana o elegir "Salir"
     //Es decir nuestro GlutMainLoop pero con raylib
-    while (!WindowShouldClose())
+    while (!WindowShouldClose() && !salir)
     {
         // Tiempo que tardo el ultimo cuadro (en segundos, ~0.016 a 60 FPS).
         // Multiplicar por dt hace que la velocidad sea igual en cualquier PC.
@@ -221,6 +341,8 @@ int main(void)
         //Solo se actualiza el estado que esta arriba (en el tope) de la pila
         switch (pila_tope(&pila))
         {
+            case ESTADO_MENU: actualizar_menu(); break;
+            case ESTADO_CINEMATICA: actualizar_cinematica(); break;
             case ESTADO_EXPLORACION: actualizar_exploracion(dt); break;
             default: break; //los demas estados todavia no tienen funcion
         }
@@ -233,6 +355,8 @@ int main(void)
             //Igual que al actualizar, solo se dibuja el estado del tope
             switch (pila_tope(&pila))
             {
+                case ESTADO_MENU: dibujar_menu(); break;
+                case ESTADO_CINEMATICA: dibujar_cinematica(); break;
                 case ESTADO_EXPLORACION: dibujar_exploracion(); break;
                 default: break;
             }
