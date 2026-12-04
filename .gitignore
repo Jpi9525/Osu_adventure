@@ -1,0 +1,8 @@
+# Ejecutables generados al compilar
+build/juego
+build/juego.exe
+*.o
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
