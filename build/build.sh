@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.." || exit 1
 
 # Cuando agreguemos mas archivos .c, se ponen aqui uno tras otro.
-FUENTES="src/main.c" "src/pila_estados.c"
+FUENTES="src/main.c src/pila_estados.c"
 
 gcc $FUENTES -o build/juego -O2 -std=c99 -Wall $(pkg-config --cflags --libs raylib) -lm \
     && ./build/juego

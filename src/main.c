@@ -11,6 +11,10 @@
 #define TAM_MAPA 20.0f
 #define NUM_PAREDES 4
 
+//La vida del heroe se guarda en MEDIOS con un entero: 5 vidas = 10 medios.
+//Asi "quitar media vida" es restar 1 y nunca hay errores de decimales.
+#define VIDA_MAX_MEDIOS 10
+
 
 //Estructuras
 typedef struct Heroe
@@ -18,6 +22,7 @@ typedef struct Heroe
     Vector3 pos; //posicion del centro del heroe
     float tam; //lado del cubo
     float velocidad; //unidades por segundo
+    int vida_medios; //vida en medios (10 = 5 corazones llenos)
 } Heroe;
 
 typedef struct Pared
@@ -102,6 +107,7 @@ void reiniciar_mundo(void)
     heroe.pos = (Vector3){ 0.0f, 0.5f, 0.0f };
     heroe.tam = 1.0f;
     heroe.velocidad = 5.0f;
+    heroe.vida_medios = VIDA_MAX_MEDIOS; //empieza con los 5 corazones llenos
 
     //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
     camara.position = DISTANCIA_CAMARA; //la posición de la camara en el mundo
@@ -114,6 +120,25 @@ void reiniciar_mundo(void)
 //Todo lo que se mueve en la exploracion (antes estaba en la parte "1.ACTUALIZAR" del ciclo)
 void actualizar_exploracion(float dt)
 {
+    //TEMPORAL para probar el HUD: K quita media vida y L cura media vida.
+    //Despues el dano lo haran los combates y las trampas, y estas teclas se quitan.
+    if (IsKeyPressed(KEY_K))
+    {
+        heroe.vida_medios--;
+    }
+    if (IsKeyPressed(KEY_L) && heroe.vida_medios < VIDA_MAX_MEDIOS) //no puede pasar del maximo
+    {
+        heroe.vida_medios++;
+    }
+
+    //Si se queda sin vida regresa al menu principal (vaciamos la pila y dejamos solo el MENU)
+    if (heroe.vida_medios <= 0)
+    {
+        pila_vaciar(&pila);
+        pila_push(&pila, ESTADO_MENU);
+        return;
+    }
+
     //P: pausar. Metemos PAUSA encima de EXPLORACION en la pila.
     //El return hace que ya no se mueva nada en este cuadro.
     if (IsKeyPressed(KEY_P))
@@ -177,6 +202,55 @@ void actualizar_exploracion(float dt)
 }
 
 //Todo lo que se dibuja en la exploracion (antes estaba en la parte "DIBUJAR" del ciclo)
+//HUD (los indicadores que se dibujan encima del juego)
+
+//Dibuja un corazon con dos circulos (la parte de arriba) y un triangulo (la punta).
+//(x, y) es la esquina superior izquierda del corazon y 'tam' es su ancho.
+void dibujar_corazon(float x, float y, float tam, Color color)
+{
+    float r = tam / 4.0f; //radio de cada circulo (los 2 circulos juntos miden todo el ancho)
+
+    DrawCircle((int)(x + r), (int)(y + r), r, color); //circulo izquierdo
+    DrawCircle((int)(x + 3 * r), (int)(y + r), r, color); //circulo derecho
+
+    //La punta: los vertices van en sentido antihorario porque raylib lo pide asi
+    //(izquierda, punta de abajo, derecha)
+    DrawTriangle((Vector2){x, y + r * 1.3f}, (Vector2){x + tam / 2, y + tam}, (Vector2){x + tam, y + r * 1.3f}, color);
+}
+
+void dibujar_hud(void)
+{
+    const float tam = 36.0f; //ancho de cada corazon
+    const float x0 = 20.0f; //donde empieza el primer corazon
+    const float y0 = 45.0f;
+    const Color ROJO = {220, 40, 50, 255};
+    const Color VACIO = {70, 70, 80, 255};
+
+    //Un corazon por cada 2 medios (10 medios = 5 corazones)
+    for (int i = 0; i < VIDA_MAX_MEDIOS / 2; i++)
+    {
+        float x = x0 + i * (tam + 8); //cada corazon 8 pixeles despues del anterior
+
+        //Cuantos medios le tocan a este corazon: 2 o mas = lleno, 1 = medio, 0 o menos = vacio
+        int medios_de_este = heroe.vida_medios - i * 2;
+
+        dibujar_corazon(x, y0, tam, VACIO); //primero siempre el corazon vacio (gris)
+
+        if (medios_de_este >= 2)
+        {
+            dibujar_corazon(x, y0, tam, ROJO); //corazon lleno encima del gris
+        }
+        else if (medios_de_este == 1)
+        {
+            //Medio corazon: BeginScissorMode solo deja dibujar dentro de un rectangulo,
+            //asi que dibujamos el corazon rojo completo pero solo se ve su mitad izquierda
+            BeginScissorMode((int)x, (int)y0, (int)(tam / 2), (int)tam);
+                dibujar_corazon(x, y0, tam, ROJO);
+            EndScissorMode();
+        }
+    }
+}
+
 void dibujar_exploracion(void)
 {
     //Todo lo 3D va entre BeginMode3D y EndMode3D.
@@ -202,6 +276,7 @@ void dibujar_exploracion(void)
 
     // Texto 2D encima de la escena
     DrawText("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
+    dibujar_hud(); //los corazones van al final para que queden encima de todo
 }
 
 
