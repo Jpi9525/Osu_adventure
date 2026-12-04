@@ -40,6 +40,7 @@ void pila_iniciar(PilaEstados *pila);
 void pila_push(PilaEstados *pila, Estado estado); //mete un estado arriba
 void pila_pop(PilaEstados *pila); //quita el de arriba
 Estado pila_tope(const PilaEstados *pila); //consulta el de arriba
+Estado pila_debajo(const PilaEstados *pila); //consulta el que esta justo debajo del tope
 int pila_vacia(const PilaEstados *pila);
 void pila_vaciar(PilaEstados *pila);  //libera toda la memoria
 

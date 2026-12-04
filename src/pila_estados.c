@@ -42,6 +42,18 @@ Estado pila_tope(const PilaEstados *pila)
     return pila->tope->estado;
 }
 
+//Devuelve el estado que esta justo debajo del tope (sin quitar nada).
+//Sirve para la pausa: dibujamos lo que estaba debajo (congelado) y encima el aviso de pausa.
+Estado pila_debajo(const PilaEstados *pila)
+{
+    //Si no hay tope o el tope no tiene nada debajo, regresamos el menu
+    if (pila->tope == NULL || pila->tope->abajo == NULL)
+    {
+        return ESTADO_MENU;
+    }
+    return pila->tope->abajo->estado; //el estado del nodo de abajo del tope
+}
+
 int pila_vacia(const PilaEstados *pila)
 {
     return pila->tope == NULL;

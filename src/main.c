@@ -22,8 +22,8 @@ typedef struct Heroe
 
 typedef struct Pared
 {
-    Vector3 centro;     //centro de la caja
-    Vector3 tam;        //ancho (x), alto (y), largo (z)
+    Vector3 centro; //centro de la caja
+    Vector3 tam; //ancho (x), alto (y), largo (z)
     Color color;
 } Pared;
 
@@ -114,6 +114,14 @@ void reiniciar_mundo(void)
 //Todo lo que se mueve en la exploracion (antes estaba en la parte "1.ACTUALIZAR" del ciclo)
 void actualizar_exploracion(float dt)
 {
+    //P: pausar. Metemos PAUSA encima de EXPLORACION en la pila.
+    //El return hace que ya no se mueva nada en este cuadro.
+    if (IsKeyPressed(KEY_P))
+    {
+        pila_push(&pila, ESTADO_PAUSA);
+        return;
+    }
+
     //Esta parte es para leer el teclado y mover al heroe
     float en_x = 0.0f; //-1 izquierda,+1 derecha
     float en_y = 0.0f; //-1 abajo,+1 arriba
@@ -193,7 +201,38 @@ void dibujar_exploracion(void)
     EndMode3D();
 
     // Texto 2D encima de la escena
-    DrawText("WASD: moverse", 10, 10, 20, RAYWHITE);
+    DrawText("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
+}
+
+
+//Estado: PAUSA
+
+void actualizar_pausa(void)
+{
+    //P: continuar. Quitamos PAUSA y queda arriba el estado que estaba debajo (la exploracion)
+    if (IsKeyPressed(KEY_P))
+    {
+        pila_pop(&pila);
+    }
+    //M: regresar al menu principal. Vaciamos toda la pila y dejamos solo el MENU
+    else if (IsKeyPressed(KEY_M))
+    {
+        pila_vaciar(&pila);
+        pila_push(&pila, ESTADO_MENU);
+    }
+}
+
+void dibujar_pausa(void)
+{
+    //Un rectangulo negro semitransparente encima del juego congelado.
+    //El ultimo numero del color (160) es la transparencia: 0 = invisible, 255 = solido
+    DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){0, 0, 0, 160});
+
+    const char *titulo = "PAUSA";
+    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 60) / 2, 280, 60, PINK);
+
+    const char *ayuda = "P: continuar     M: menu principal";
+    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 24) / 2, 370, 24, RAYWHITE);
 }
 
 
@@ -310,6 +349,24 @@ void dibujar_cinematica(void)
 }
 
 
+//Dibujar cualquier estado
+//Lo pasamos a una funcion para poder dibujar tambien el estado que esta debajo de la pausa
+void dibujar_estado(Estado estado)
+{
+    switch (estado)
+    {
+        case ESTADO_MENU: dibujar_menu(); break;
+        case ESTADO_CINEMATICA: dibujar_cinematica(); break;
+        case ESTADO_EXPLORACION: dibujar_exploracion(); break;
+        case ESTADO_PAUSA:
+            //Primero dibujamos el estado de abajo (congelado) y despues el aviso de pausa encima
+            dibujar_estado(pila_debajo(&pila));
+            dibujar_pausa();
+            break;
+    }
+}
+
+
 //Main
 int main(void)
 {
@@ -333,8 +390,8 @@ int main(void)
     //Es decir nuestro GlutMainLoop pero con raylib
     while (!WindowShouldClose() && !salir)
     {
-        // Tiempo que tardo el ultimo cuadro (en segundos, ~0.016 a 60 FPS).
-        // Multiplicar por dt hace que la velocidad sea igual en cualquier PC.
+        //Tiempo que tardo el ultimo cuadro (en segundos, ~0.016 a 60 FPS).
+        //Multiplicar por dt hace que la velocidad sea igual en cualquier PC.
         float dt = GetFrameTime();
 
         //1.ACTUALIZAR
@@ -344,6 +401,7 @@ int main(void)
             case ESTADO_MENU: actualizar_menu(); break;
             case ESTADO_CINEMATICA: actualizar_cinematica(); break;
             case ESTADO_EXPLORACION: actualizar_exploracion(dt); break;
+            case ESTADO_PAUSA: actualizar_pausa(); break;
             default: break; //los demas estados todavia no tienen funcion
         }
 
@@ -353,13 +411,7 @@ int main(void)
             ClearBackground((Color){30, 30, 40, 255}); //El fondo (Azul oscuro)
 
             //Igual que al actualizar, solo se dibuja el estado del tope
-            switch (pila_tope(&pila))
-            {
-                case ESTADO_MENU: dibujar_menu(); break;
-                case ESTADO_CINEMATICA: dibujar_cinematica(); break;
-                case ESTADO_EXPLORACION: dibujar_exploracion(); break;
-                default: break;
-            }
+            dibujar_estado(pila_tope(&pila));
 
             DrawFPS(ANCHO_VENTANA - 90, 10);
 
