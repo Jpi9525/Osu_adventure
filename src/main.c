@@ -42,17 +42,18 @@ typedef struct Pared
 //Se guarda en beats y no en segundos para que la partitura no dependa de la velocidad de la cancion
 typedef struct NotaPartitura
 {
-    float beat; //en que beat de la cancion hay que picarla (puede ser 12.5 para medio beat)
+    float beat; //en que beat de la cancion hay que picarla 
     Vector2 pos; //centro del circulo (dentro del area de ritmo)
 } NotaPartitura;
 
-//La partitura completa de un nivel (como un "beatmap" de osu)
+//La partitura completa de un nivel 
 typedef struct Partitura
 {
     const NotaPartitura *notas; //el arreglo con todas las notas, ordenadas por beat
     int num_notas; //cuantas notas tiene el arreglo
-    float bpm; //beats por minuto de la cancion (a 120 BPM un beat dura 60 / 120 = 0.5 segundos)
-    float beats_totales; //cuantos beats dura antes de repetirse
+    float bpm; //beats por minuto de la cancion
+    float desfase; //segundo de la cancion en el que cae el beat 0 (casi todas las canciones tardan un poco en empezar)
+    const char *archivo_musica; //ruta de la cancion (desde la carpeta del proyecto)
 } Partitura;
 
 //Un enemigo en el mapa. Cuando el heroe lo toca empieza el combate
@@ -62,7 +63,6 @@ typedef struct Enemigo
     Vector3 pos; //posicion del centro en el mapa
     float tam; //lado del cubo (por ahora los enemigos tambien son cubos)
     Color color;
-    int vida_max_medios; //vida con la que empieza el combate (en medios, como el heroe)
     int vivo; //1 = sigue en el mapa, 0 = ya lo vencimos y desaparece
     const Partitura *partitura; //las notas que salen al pelear contra el (cada nivel tiene la suya)
 } Enemigo;
@@ -72,26 +72,30 @@ typedef struct Enemigo
 //El area de ritmo va de x = 420 a 1240 y de y = 40 a 680. Como el anillo mide hasta 3 radios (135 px),
 //las notas van entre x = 555..1105 y y = 175..545 para que nunca se salgan
 
-//Nivel 1: 16 notas en 32 beats (8 compases de 4). Empieza en el beat 4 para dar tiempo de prepararse
-static const NotaPartitura NOTAS_NIVEL_1[] =
+//Tutorial: cancion de 100 BPM que dura 72 beats (43.2 segundos).
+//Los primeros 8 beats son de preparacion y luego hay una nota cada 2 beats (1.2 segundos), muy facil.
+//En la cancion suena una campanita justo en cada beat donde hay nota
+static const NotaPartitura NOTAS_TUTORIAL[] =
 {
-    //Un cuadrado, una nota cada 2 beats
-    {4.0f, {650, 250}}, {6.0f, {1010, 250}}, {8.0f, {1010, 470}}, {10.0f, {650, 470}},
-    //Tres seguidas en linea, una por beat (mas rapido)
-    {12.0f, {690, 360}}, {13.0f, {830, 360}}, {14.0f, {970, 360}},
-    //Zigzag que acelera al final
-    {16.0f, {600, 200}}, {18.0f, {760, 500}}, {20.0f, {920, 200}}, {21.0f, {1000, 330}}, {22.0f, {1080, 500}},
-    //Diagonal de regreso, y un descanso antes de repetir
-    {24.0f, {1050, 520}}, {26.0f, {900, 420}}, {28.0f, {750, 320}}, {30.0f, {600, 220}}
+    //Primero en el centro y a los lados, para aprender
+    {8.0f, {830, 360}}, {10.0f, {680, 360}}, {12.0f, {830, 360}}, {14.0f, {980, 360}},
+    //Luego dan dos vueltas lentas en circulo
+    {16.0f, {830, 210}}, {18.0f, {945, 230}}, {20.0f, {1029, 285}}, {22.0f, {1060, 360}},
+    {24.0f, {1029, 435}}, {26.0f, {945, 490}}, {28.0f, {830, 510}}, {30.0f, {715, 490}},
+    {32.0f, {631, 435}}, {34.0f, {600, 360}}, {36.0f, {631, 285}}, {38.0f, {715, 230}},
+    {40.0f, {830, 210}}, {42.0f, {945, 230}}, {44.0f, {1029, 285}}, {46.0f, {1060, 360}},
+    {48.0f, {1029, 435}}, {50.0f, {945, 490}}, {52.0f, {830, 510}}, {54.0f, {715, 490}},
+    {56.0f, {631, 435}}, {58.0f, {600, 360}}, {60.0f, {631, 285}}, {62.0f, {715, 230}}
 };
 
 //sizeof(arreglo) / sizeof(un elemento) = cuantos elementos tiene (asi no hay que contarlos a mano)
-static const Partitura PARTITURA_NIVEL_1 =
+static const Partitura PARTITURA_TUTORIAL =
 {
-    NOTAS_NIVEL_1,
-    sizeof(NOTAS_NIVEL_1) / sizeof(NOTAS_NIVEL_1[0]),
-    120.0f, //BPM (cuando pongamos la cancion, aqui va el BPM de la cancion)
-    32.0f //al llegar al beat 32 vuelve a empezar
+    NOTAS_TUTORIAL,
+    sizeof(NOTAS_TUTORIAL) / sizeof(NOTAS_TUTORIAL[0]),
+    100.0f, //BPM de la cancion
+    0.0f, //en esta cancion el beat 0 cae justo en el segundo 0
+    "assets/musica/tutorial.ogg"
 };
 
 
@@ -123,17 +127,22 @@ static const Vector3 DERECHA  = {0.7071f, 0.0f, -0.7071f};
 //La distancia fija de la camara al heroe (para seguirlo)
 static const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f};
 
-//Enemigo de prueba (en la siguiente seccion pondremos a los guardias de verdad)
+//Enemigo de prueba 
 static Enemigo enemigo_prueba;
 
 //Variables del combate
 static Enemigo *enemigo_actual = NULL; //apunta al enemigo contra el que estamos peleando
-static int vida_enemigo_medios = 0; //la vida que le queda al enemigo en este combate
+
+//La cancion del combate. Music es un "stream" (raylib no carga toda la cancion a memoria,
+//la va leyendo del archivo poco a poco mientras suena)
+static Music musica_combate;
+static int musica_cargada = 0; //1 si la cancion se pudo abrir
+static int musica_pausada = 0; //1 si la pausamos con P (para reanudarla al volver)
 
 //Variables del combate de ritmo
 static float tiempo_combate = 0.0f; //segundos que lleva el combate (en la pausa no avanza)
-static int nota_actual = 0; //la proxima nota que toca picar (las de antes ya pasaron)
-static int notas_perdidas = 0; //TEMPORAL: cuantas se pasaron sin picar (en el commit del clic esto quitara vida)
+static int nota_actual = 0; //la proxima nota que toca picar 
+static int notas_perdidas = 0; //TEMPORAL: cuantas se pasaron sin picar
 
 //El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
@@ -176,23 +185,52 @@ int choca_con_paredes(Vector3 pos, float tam)
 
 //Empezar y terminar un combate
 
+//Si habia una cancion cargada la detiene y libera su memoria
+void detener_musica(void)
+{
+    if (musica_cargada)
+    {
+        StopMusicStream(musica_combate);
+        UnloadMusicStream(musica_combate); //cerramos el archivo (como un free)
+        musica_cargada = 0;
+    }
+}
+
+//Carga la cancion y la pone desde el inicio
+void empezar_musica(const char *archivo)
+{
+    detener_musica(); //por si quedo otra cargada (por ejemplo si saliste al menu desde la pausa)
+
+    musica_combate = LoadMusicStream(archivo);
+    //Si no encontro el archivo (o la compu no tiene bocinas) esto da falso
+    musica_cargada = IsAudioDeviceReady() && IsMusicValid(musica_combate);
+    musica_pausada = 0;
+
+    if (musica_cargada)
+    {
+        musica_combate.looping = false; //que suene una sola vez: cuando termina, termina el combate
+        PlayMusicStream(musica_combate);
+    }
+}
+
 //Se llama cuando el heroe toca a un enemigo: guarda contra quien peleamos y mete el COMBATE en la pila
 void iniciar_combate(Enemigo *enemigo)
 {
     enemigo_actual = enemigo; //guardamos la direccion del enemigo para poder "matarlo" al ganar
-    vida_enemigo_medios = enemigo->vida_max_medios; //el enemigo empieza con toda su vida
 
-    //El ritmo empieza desde cero: reloj en 0 y la primera nota de la partitura
+    //El ritmo empieza desde cero: reloj en 0, la primera nota de la partitura y la cancion desde el inicio
     tiempo_combate = 0.0f;
     nota_actual = 0;
     notas_perdidas = 0;
+    empezar_musica(enemigo->partitura->archivo_musica);
 
     pila_push(&pila, ESTADO_COMBATE);
 }
 
-//Ganamos: el enemigo desaparece del mapa y regresamos a la exploracion con un pop
+//Ganamos (la cancion termino y seguimos vivos): el enemigo desaparece del mapa y regresamos con un pop
 void ganar_combate(void)
 {
+    detener_musica();
     enemigo_actual->vivo = 0; //como es un puntero, esto cambia al enemigo original del mapa
     enemigo_actual = NULL;
     pila_pop(&pila);
@@ -201,6 +239,7 @@ void ganar_combate(void)
 //Perdimos: igual que en la exploracion, vaciamos la pila y regresamos al menu
 void perder_combate(void)
 {
+    detener_musica();
     enemigo_actual = NULL;
     pila_vaciar(&pila);
     pila_push(&pila, ESTADO_MENU);
@@ -219,14 +258,13 @@ void reiniciar_mundo(void)
     heroe.velocidad = 5.0f;
     heroe.vida_medios = VIDA_MAX_MEDIOS; //empieza con los 5 corazones llenos
 
-    //El enemigo de prueba: un "Guardia" con 10 vidas (20 medios), en una esquina libre del mapa
-    enemigo_prueba.nombre = "Guardia";
+    //El primer enemigo es el del tutorial: su cancion es lenta y facil
+    enemigo_prueba.nombre = "Guardia novato";
     enemigo_prueba.pos = (Vector3){-6.0f, 0.6f, 6.0f};
     enemigo_prueba.tam = 1.2f;
     enemigo_prueba.color = (Color){60, 70, 140, 255};
-    enemigo_prueba.vida_max_medios = 20;
     enemigo_prueba.vivo = 1;
-    enemigo_prueba.partitura = &PARTITURA_NIVEL_1;
+    enemigo_prueba.partitura = &PARTITURA_TUTORIAL;
 
     //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
     camara.position = DISTANCIA_CAMARA; //la posición de la camara en el mundo
@@ -422,62 +460,84 @@ void dibujar_exploracion(void)
 
 //Estado: COMBATE
 //Ya salen los circulos siguiendo la partitura, pero todavia no se pueden picar (eso es otro commit)
-//Ganar y perder siguen con las teclas temporales
+//El enemigo ya no tiene vida: se gana sobreviviendo hasta que se acaba la cancion
 
-//Las notas se cuentan para siempre: 0, 1, 2, ... 15, 16, 17...
-//La nota n es la casilla n % num_notas del arreglo, y n / num_notas dice en que vuelta va.
-//Asi la partitura se repite sola mientras el combate siga (nunca nos salimos del arreglo)
-const NotaPartitura *nota_de(int n)
+//Cuantas notas tiene la partitura del enemigo actual
+int total_notas(void)
 {
-    const Partitura *p = enemigo_actual->partitura;
-    return &p->notas[n % p->num_notas];
+    return enemigo_actual->partitura->num_notas;
 }
 
-//En que segundo del combate hay que picar la nota n
+//La nota n de la partitura
+const NotaPartitura *nota_de(int n)
+{
+    return &enemigo_actual->partitura->notas[n];
+}
+
+//En que segundo de la cancion hay que picar la nota n
 float tiempo_de_nota(int n)
 {
     const Partitura *p = enemigo_actual->partitura;
-    int vuelta = n / p->num_notas;
-    float beat = nota_de(n)->beat + vuelta * p->beats_totales; //en la vuelta 1 el beat 4 pasa a ser el 36
-    return beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
+    return p->desfase + nota_de(n)->beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
 }
 
 void actualizar_combate(float dt)
 {
-    //P: pausar tambien funciona en el combate (la pila guarda que estabamos peleando)
+    //Si venimos de la pausa, la cancion sigue donde se quedo
+    if (musica_pausada && musica_cargada)
+    {
+        ResumeMusicStream(musica_combate);
+        musica_pausada = 0;
+    }
+
+    //P: pausar tambien funciona en el combate (la pila guarda que estabamos peleando).
+    //La cancion se pausa tambien, si no seguiria sonando y las notas se desfasarian
     if (IsKeyPressed(KEY_P))
     {
+        if (musica_cargada) PauseMusicStream(musica_combate);
+        musica_pausada = 1;
         pila_push(&pila, ESTADO_PAUSA);
         return;
     }
 
-    //El reloj del combate avanza (como esta funcion no corre en la pausa, el reloj se congela solo)
-    tiempo_combate += dt;
+    if (musica_cargada)
+    {
+        //raylib necesita que cada cuadro le pidamos el siguiente pedazo de la cancion
+        UpdateMusicStream(musica_combate);
+
+        //Cuando la cancion termina raylib la detiene sola. Si llegamos aqui vivos, ganamos
+        if (!IsMusicStreamPlaying(musica_combate))
+        {
+            ganar_combate();
+            return;
+        }
+
+        //El reloj del combate ES la cancion: asi las notas nunca se desfasan de la musica
+        tiempo_combate = GetMusicTimePlayed(musica_combate);
+    }
+    else
+    {
+        //Si no se encontro la cancion usamos nuestro propio reloj (y el combate no termina solo)
+        tiempo_combate += dt;
+    }
 
     //Si a la nota actual ya se le paso su golpe por mas de MARGEN_FALLO, se perdio y pasamos a la siguiente.
-    //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez
-    while (tiempo_combate > tiempo_de_nota(nota_actual) + MARGEN_FALLO)
+    //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez.
+    //nota_actual < total_notas() va primero para nunca salirnos del arreglo
+    while (nota_actual < total_notas() && tiempo_combate > tiempo_de_nota(nota_actual) + MARGEN_FALLO)
     {
         nota_actual++;
         notas_perdidas++;
     }
 
-    //TEMPORAL: 1 = golpe perfecto (el enemigo pierde 1 vida), 2 = fallo (el heroe pierde 1 vida)
-    if (IsKeyPressed(KEY_ONE))
-    {
-        vida_enemigo_medios -= 2;
-    }
+    //TEMPORAL: 2 = fallo (el heroe pierde 1 vida). En el commit del clic esto lo deciden los circulos
     if (IsKeyPressed(KEY_TWO))
     {
         heroe.vida_medios -= 2;
     }
 
-    //Revisamos si alguien se quedo sin vida
-    if (vida_enemigo_medios <= 0)
-    {
-        ganar_combate();
-    }
-    else if (heroe.vida_medios <= 0)
+    //Si el heroe se queda sin vida antes de que acabe la cancion, perdimos
+    if (heroe.vida_medios <= 0)
     {
         perder_combate();
     }
@@ -528,17 +588,20 @@ void dibujar_nota(int n)
     DrawCircleLinesV(pos, RADIO_NOTA, Fade(RAYWHITE, alpha)); //borde blanco
     DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, alpha)); //anillo de 3 px de grueso
 
-    //El numerito es su lugar en la partitura (1 a 16) y vuelve a empezar en cada vuelta
-    const char *texto = TextFormat("%d", n % enemigo_actual->partitura->num_notas + 1);
+    //El numerito es su lugar en la partitura (1, 2, 3...)
+    const char *texto = TextFormat("%d", n + 1);
     DrawText(texto, (int)(pos.x - MeasureText(texto, 40) / 2), (int)(pos.y - 20), 40, Fade(RAYWHITE, alpha));
 }
 
 //Dibuja todas las notas que ya se ven
 void dibujar_notas(void)
 {
-    //Buscamos la ultima nota visible: avanzamos mientras la siguiente ya este a menos de TIEMPO_APARICION
+    //Si ya pasaron todas las notas no hay nada que dibujar
+    if (nota_actual >= total_notas()) return;
+
+    //Buscamos la ultima nota visible: avanzamos mientras la siguiente exista y ya este a menos de TIEMPO_APARICION
     int ultima = nota_actual;
-    while (tiempo_de_nota(ultima + 1) - tiempo_combate <= TIEMPO_APARICION)
+    while (ultima + 1 < total_notas() && tiempo_de_nota(ultima + 1) - tiempo_combate <= TIEMPO_APARICION)
     {
         ultima++;
     }
@@ -562,16 +625,21 @@ void dibujar_combate(void)
     dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color);
     dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255});
 
-    //Barra de vida del enemigo debajo de su retrato.
-    //El ancho de la parte roja es proporcional a la vida que le queda: ancho_total * vida / vida_maxima
+    //Barra de progreso de la cancion debajo del retrato del enemigo (cuando se llena, el enemigo cae).
+    //El ancho de la parte rosa es proporcional a lo que ya sono: ancho_total * tiempo / duracion
     Rectangle barra = {40, 355, 320, 22};
-    float proporcion = (float)vida_enemigo_medios / (float)enemigo_actual->vida_max_medios;
-    DrawRectangleRec(barra, (Color){70, 70, 80, 255}); //fondo gris (la vida que ya perdio)
-    DrawRectangle((int)barra.x, (int)barra.y, (int)(barra.width * proporcion), (int)barra.height, (Color){220, 40, 50, 255});
+    float duracion = musica_cargada ? GetMusicTimeLength(musica_combate) : 0.0f;
+    float proporcion = (duracion > 0.0f) ? tiempo_combate / duracion : 0.0f; //nunca dividimos entre 0
+    if (proporcion > 1.0f) proporcion = 1.0f;
+    DrawRectangleRec(barra, (Color){70, 70, 80, 255}); //fondo gris (lo que falta)
+    DrawRectangle((int)barra.x, (int)barra.y, (int)(barra.width * proporcion), (int)barra.height, PINK);
     DrawRectangleLinesEx(barra, 2, RAYWHITE);
-    //Texto "vidas / vidas maximas" centrado en la barra (TextFormat funciona como printf pero regresa el texto)
-    const char *texto_vida = TextFormat("%d / %d", vida_enemigo_medios / 2, enemigo_actual->vida_max_medios / 2);
-    DrawText(texto_vida, (int)(barra.x + barra.width / 2 - MeasureText(texto_vida, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
+
+    //Texto "0:12 / 0:43" centrado en la barra. %02d pone un 0 a la izquierda si el numero tiene 1 cifra
+    int seg = (int)tiempo_combate;
+    int seg_total = (int)duracion;
+    const char *texto_tiempo = TextFormat("%d:%02d / %d:%02d", seg / 60, seg % 60, seg_total / 60, seg_total % 60);
+    DrawText(texto_tiempo, (int)(barra.x + barra.width / 2 - MeasureText(texto_tiempo, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
 
     //Los corazones del heroe debajo de su retrato
     dibujar_hud(90.0f, 635.0f);
@@ -585,16 +653,23 @@ void dibujar_combate(void)
         dibujar_notas();
     EndScissorMode();
 
-    //Antes de la primera nota avisamos que se prepare
-    if (tiempo_combate < 1.0f)
+    //Antes de que aparezca la primera nota avisamos que se prepare
+    if (tiempo_combate < tiempo_de_nota(0) - TIEMPO_APARICION)
     {
         const char *aviso = "Preparate...";
         DrawText(aviso, (int)(AREA_RITMO.x + AREA_RITMO.width / 2 - MeasureText(aviso, 40) / 2), 330, 40, RAYWHITE);
     }
 
     //Textos temporales para probar (se van en el commit del clic)
-    DrawText("Temporal - 1: golpe perfecto   2: fallo   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, GRAY);
+    DrawText("Temporal - 2: fallo   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, GRAY);
     DrawText(TextFormat("Notas perdidas: %d", notas_perdidas), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
+
+    //Si no se encontro la cancion lo avisamos en rojo (casi siempre es porque la ruta esta mal)
+    if (!musica_cargada)
+    {
+        DrawText(TextFormat("No se encontro la cancion: %s", enemigo_actual->partitura->archivo_musica),
+                 (int)AREA_RITMO.x + 15, (int)(AREA_RITMO.y + AREA_RITMO.height) - 35, 20, RED);
+    }
 }
 
 
@@ -770,6 +845,14 @@ int main(void)
     //60 fps para que se vea fluido
     SetTargetFPS(60);
 
+    //Prendemos la bocina: sin esto ninguna cancion suena
+    InitAudioDevice();
+
+    //Nos cambiamos a la carpeta del proyecto (juego.exe esta en build/, asi que subimos una carpeta).
+    //Asi la ruta "assets/musica/..." funciona aunque abran el .exe con doble clic
+    ChangeDirectory(GetApplicationDirectory());
+    ChangeDirectory("..");
+
     //Por defecto raylib cierra la ventana con ESC. Lo quitamos para que solo se salga con la opcion "Salir"
     SetExitKey(KEY_NULL);
 
@@ -815,6 +898,8 @@ int main(void)
 
     //Antes de salir liberamos la memoria de la pila (cada push hizo un malloc)
     pila_vaciar(&pila);
+    detener_musica(); //si saliste con una cancion cargada, la liberamos
+    CloseAudioDevice();
     CloseWindow();
     return 0;
 }
