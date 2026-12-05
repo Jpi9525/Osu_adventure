@@ -16,6 +16,11 @@
 //Asi "quitar media vida" es restar 1 y nunca hay errores de decimales
 #define VIDA_MAX_MEDIOS 10
 
+//Constantes del combate de ritmo
+#define TIEMPO_APARICION 1.0f //la nota aparece 1 segundo antes de su golpe (lo que tarda el anillo en cerrarse)
+#define RADIO_NOTA 45.0f //radio del circulo que hay que picar
+#define MARGEN_FALLO 0.2f //si pasan 0.2 segundos despues del golpe y no se pico, la nota se pierde
+
 
 //Estructuras
 typedef struct Heroe
@@ -33,6 +38,23 @@ typedef struct Pared
     Color color;
 } Pared;
 
+//Una nota de la partitura: en que beat cae y donde aparece en la pantalla.
+//Se guarda en beats y no en segundos para que la partitura no dependa de la velocidad de la cancion
+typedef struct NotaPartitura
+{
+    float beat; //en que beat de la cancion hay que picarla (puede ser 12.5 para medio beat)
+    Vector2 pos; //centro del circulo (dentro del area de ritmo)
+} NotaPartitura;
+
+//La partitura completa de un nivel (como un "beatmap" de osu)
+typedef struct Partitura
+{
+    const NotaPartitura *notas; //el arreglo con todas las notas, ordenadas por beat
+    int num_notas; //cuantas notas tiene el arreglo
+    float bpm; //beats por minuto de la cancion (a 120 BPM un beat dura 60 / 120 = 0.5 segundos)
+    float beats_totales; //cuantos beats dura antes de repetirse
+} Partitura;
+
 //Un enemigo en el mapa. Cuando el heroe lo toca empieza el combate
 typedef struct Enemigo
 {
@@ -42,7 +64,35 @@ typedef struct Enemigo
     Color color;
     int vida_max_medios; //vida con la que empieza el combate (en medios, como el heroe)
     int vivo; //1 = sigue en el mapa, 0 = ya lo vencimos y desaparece
+    const Partitura *partitura; //las notas que salen al pelear contra el (cada nivel tiene la suya)
 } Enemigo;
+
+
+//Partituras de los niveles
+//El area de ritmo va de x = 420 a 1240 y de y = 40 a 680. Como el anillo mide hasta 3 radios (135 px),
+//las notas van entre x = 555..1105 y y = 175..545 para que nunca se salgan
+
+//Nivel 1: 16 notas en 32 beats (8 compases de 4). Empieza en el beat 4 para dar tiempo de prepararse
+static const NotaPartitura NOTAS_NIVEL_1[] =
+{
+    //Un cuadrado, una nota cada 2 beats
+    {4.0f, {650, 250}}, {6.0f, {1010, 250}}, {8.0f, {1010, 470}}, {10.0f, {650, 470}},
+    //Tres seguidas en linea, una por beat (mas rapido)
+    {12.0f, {690, 360}}, {13.0f, {830, 360}}, {14.0f, {970, 360}},
+    //Zigzag que acelera al final
+    {16.0f, {600, 200}}, {18.0f, {760, 500}}, {20.0f, {920, 200}}, {21.0f, {1000, 330}}, {22.0f, {1080, 500}},
+    //Diagonal de regreso, y un descanso antes de repetir
+    {24.0f, {1050, 520}}, {26.0f, {900, 420}}, {28.0f, {750, 320}}, {30.0f, {600, 220}}
+};
+
+//sizeof(arreglo) / sizeof(un elemento) = cuantos elementos tiene (asi no hay que contarlos a mano)
+static const Partitura PARTITURA_NIVEL_1 =
+{
+    NOTAS_NIVEL_1,
+    sizeof(NOTAS_NIVEL_1) / sizeof(NOTAS_NIVEL_1[0]),
+    120.0f, //BPM (cuando pongamos la cancion, aqui va el BPM de la cancion)
+    32.0f //al llegar al beat 32 vuelve a empezar
+};
 
 
 //Variables globales del juego
@@ -79,6 +129,14 @@ static Enemigo enemigo_prueba;
 //Variables del combate
 static Enemigo *enemigo_actual = NULL; //apunta al enemigo contra el que estamos peleando
 static int vida_enemigo_medios = 0; //la vida que le queda al enemigo en este combate
+
+//Variables del combate de ritmo
+static float tiempo_combate = 0.0f; //segundos que lleva el combate (en la pausa no avanza)
+static int nota_actual = 0; //la proxima nota que toca picar (las de antes ya pasaron)
+static int notas_perdidas = 0; //TEMPORAL: cuantas se pasaron sin picar (en el commit del clic esto quitara vida)
+
+//El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
+static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
 //Variables del menu principal
 #define NUM_OPCIONES 3
@@ -123,6 +181,12 @@ void iniciar_combate(Enemigo *enemigo)
 {
     enemigo_actual = enemigo; //guardamos la direccion del enemigo para poder "matarlo" al ganar
     vida_enemigo_medios = enemigo->vida_max_medios; //el enemigo empieza con toda su vida
+
+    //El ritmo empieza desde cero: reloj en 0 y la primera nota de la partitura
+    tiempo_combate = 0.0f;
+    nota_actual = 0;
+    notas_perdidas = 0;
+
     pila_push(&pila, ESTADO_COMBATE);
 }
 
@@ -162,6 +226,7 @@ void reiniciar_mundo(void)
     enemigo_prueba.color = (Color){60, 70, 140, 255};
     enemigo_prueba.vida_max_medios = 20;
     enemigo_prueba.vivo = 1;
+    enemigo_prueba.partitura = &PARTITURA_NIVEL_1;
 
     //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
     camara.position = DISTANCIA_CAMARA; //la posición de la camara en el mundo
@@ -356,18 +421,45 @@ void dibujar_exploracion(void)
 
 
 //Estado: COMBATE
-//Por ahora solo esta la pantalla y unas teclas temporales para probar ganar y perder.
-//En los siguientes commits llegan los circulos del juego de ritmo.
+//Ya salen los circulos siguiendo la partitura, pero todavia no se pueden picar (eso es otro commit)
+//Ganar y perder siguen con las teclas temporales
+
+//Las notas se cuentan para siempre: 0, 1, 2, ... 15, 16, 17...
+//La nota n es la casilla n % num_notas del arreglo, y n / num_notas dice en que vuelta va.
+//Asi la partitura se repite sola mientras el combate siga (nunca nos salimos del arreglo)
+const NotaPartitura *nota_de(int n)
+{
+    const Partitura *p = enemigo_actual->partitura;
+    return &p->notas[n % p->num_notas];
+}
+
+//En que segundo del combate hay que picar la nota n
+float tiempo_de_nota(int n)
+{
+    const Partitura *p = enemigo_actual->partitura;
+    int vuelta = n / p->num_notas;
+    float beat = nota_de(n)->beat + vuelta * p->beats_totales; //en la vuelta 1 el beat 4 pasa a ser el 36
+    return beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
+}
 
 void actualizar_combate(float dt)
 {
-    (void)dt; //todavia no lo usamos; los circulos lo van a necesitar (esto evita una advertencia)
-
     //P: pausar tambien funciona en el combate (la pila guarda que estabamos peleando)
     if (IsKeyPressed(KEY_P))
     {
         pila_push(&pila, ESTADO_PAUSA);
         return;
+    }
+
+    //El reloj del combate avanza (como esta funcion no corre en la pausa, el reloj se congela solo)
+    tiempo_combate += dt;
+
+    //Si a la nota actual ya se le paso su golpe por mas de MARGEN_FALLO, se perdio y pasamos a la siguiente.
+    //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez
+    while (tiempo_combate > tiempo_de_nota(nota_actual) + MARGEN_FALLO)
+    {
+        nota_actual++;
+        notas_perdidas++;
     }
 
     //TEMPORAL: 1 = golpe perfecto (el enemigo pierde 1 vida), 2 = fallo (el heroe pierde 1 vida)
@@ -410,6 +502,55 @@ void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara)
     DrawText(nombre, (int)(cx - MeasureText(nombre, 22) / 2), (int)(r.y + r.height - 28), 22, RAYWHITE);
 }
 
+//Dibuja la nota n: el circulo que se pica y el anillo que se va cerrando hacia el
+void dibujar_nota(int n)
+{
+    //Cuanto falta para el golpe. Si falta mas que TIEMPO_APARICION, todavia no se ve
+    float falta = tiempo_de_nota(n) - tiempo_combate;
+    if (falta > TIEMPO_APARICION) return;
+
+    //progreso va de 0 (acaba de aparecer) a 1 (es el momento exacto de picarla)
+    float progreso = 1.0f - falta / TIEMPO_APARICION;
+    if (progreso > 1.0f) progreso = 1.0f; //ya paso el golpe: el anillo se queda pegado al circulo
+
+    //El anillo empieza en 3 radios y se cierra hasta 1 radio justo en el golpe
+    //(es la misma formula del lerp de la camara: inicio + (fin - inicio) * t)
+    float radio_anillo = RADIO_NOTA * 3.0f + (RADIO_NOTA - RADIO_NOTA * 3.0f) * progreso;
+
+    //La nota aparece transparente y se va haciendo solida (Fade cambia el alpha de un color)
+    float alpha = progreso;
+
+    //La actual (la que toca picar) va en rosa, las demas en morado
+    Color color_circulo = (n == nota_actual) ? PINK : (Color){150, 90, 200, 255};
+    Vector2 pos = nota_de(n)->pos;
+
+    DrawCircleV(pos, RADIO_NOTA, Fade(color_circulo, alpha));
+    DrawCircleLinesV(pos, RADIO_NOTA, Fade(RAYWHITE, alpha)); //borde blanco
+    DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, alpha)); //anillo de 3 px de grueso
+
+    //El numerito es su lugar en la partitura (1 a 16) y vuelve a empezar en cada vuelta
+    const char *texto = TextFormat("%d", n % enemigo_actual->partitura->num_notas + 1);
+    DrawText(texto, (int)(pos.x - MeasureText(texto, 40) / 2), (int)(pos.y - 20), 40, Fade(RAYWHITE, alpha));
+}
+
+//Dibuja todas las notas que ya se ven
+void dibujar_notas(void)
+{
+    //Buscamos la ultima nota visible: avanzamos mientras la siguiente ya este a menos de TIEMPO_APARICION
+    int ultima = nota_actual;
+    while (tiempo_de_nota(ultima + 1) - tiempo_combate <= TIEMPO_APARICION)
+    {
+        ultima++;
+    }
+
+    //Las dibujamos AL REVES (de la ultima a la actual) para que la actual quede encima de las demas.
+    //Con un arreglo esto es facil porque podemos ir a cualquier indice
+    for (int n = ultima; n >= nota_actual; n--)
+    {
+        dibujar_nota(n);
+    }
+}
+
 void dibujar_combate(void)
 {
     //Fondo del combate (morado oscuro para que se note que ya no estamos explorando)
@@ -435,15 +576,25 @@ void dibujar_combate(void)
     //Los corazones del heroe debajo de su retrato
     dibujar_hud(90.0f, 635.0f);
 
-    //Lado derecho: el area donde van a aparecer los circulos del juego de ritmo
-    Rectangle area = {420, 40, 820, 640};
-    DrawRectangleRec(area, (Color){20, 12, 28, 255});
-    DrawRectangleLinesEx(area, 3, PINK);
+    //Lado derecho: el area donde aparecen los circulos del juego de ritmo
+    DrawRectangleRec(AREA_RITMO, (Color){20, 12, 28, 255});
+    DrawRectangleLinesEx(AREA_RITMO, 3, PINK);
 
-    const char *aviso = "Aqui apareceran los circulos";
-    DrawText(aviso, (int)(area.x + area.width / 2 - MeasureText(aviso, 30) / 2), 320, 30, GRAY);
-    const char *ayuda = "Temporal - 1: golpe perfecto   2: fallo   P: pausa";
-    DrawText(ayuda, (int)(area.x + area.width / 2 - MeasureText(ayuda, 20) / 2), 370, 20, GRAY);
+    //Los circulos van dentro del area. BeginScissorMode recorta lo que se salga del rectangulo
+    BeginScissorMode((int)AREA_RITMO.x, (int)AREA_RITMO.y, (int)AREA_RITMO.width, (int)AREA_RITMO.height);
+        dibujar_notas();
+    EndScissorMode();
+
+    //Antes de la primera nota avisamos que se prepare
+    if (tiempo_combate < 1.0f)
+    {
+        const char *aviso = "Preparate...";
+        DrawText(aviso, (int)(AREA_RITMO.x + AREA_RITMO.width / 2 - MeasureText(aviso, 40) / 2), 330, 40, RAYWHITE);
+    }
+
+    //Textos temporales para probar (se van en el commit del clic)
+    DrawText("Temporal - 1: golpe perfecto   2: fallo   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, GRAY);
+    DrawText(TextFormat("Notas perdidas: %d", notas_perdidas), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
 }
 
 
