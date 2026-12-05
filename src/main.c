@@ -69,7 +69,17 @@ typedef struct Enemigo
     Color color;
     int vivo; //1 = sigue en el mapa, 0 = ya lo vencimos y desaparece
     const Partitura *partitura; //las notas que salen al pelear contra el (cada nivel tiene la suya)
+    int es_tutorial; //1 = antes de pelear se muestra el tutorial
 } Enemigo;
+
+//Una pantalla del tutorial: un titulo y dos renglones de explicacion.
+//La animacion de cada pantalla se dibuja aparte (ver dibujar_demo_tutorial)
+typedef struct PantallaTutorial
+{
+    const char *titulo;
+    const char *linea1;
+    const char *linea2;
+} PantallaTutorial;
 
 
 //Partituras de los niveles
@@ -158,6 +168,23 @@ static Color juicio_color;
 static Vector2 juicio_pos;
 static float juicio_inicio = 0.0f; //en que segundo del combate se califico
 
+//Pantallas del tutorial, en el orden en que se muestran (la fuente de raylib no tiene acentos)
+#define NUM_PANTALLAS_TUTORIAL 5
+static const PantallaTutorial PANTALLAS_TUTORIAL[NUM_PANTALLAS_TUTORIAL] =
+{
+    {"Cada enemigo te reta a una cancion", "Si sobrevives hasta que termine, el enemigo cae", "La barra rosa te dice cuanto falta"},
+    {"Pica los circulos", "Cuando el anillo toque el circulo, da clic encima", "Tambien puedes apuntar con el mouse y picar con Z o X"},
+    {"Entre mas exacto, mejor", "Perfecto no te quita vida, bien te quita medio corazon", "y si fallas o lo dejas pasar pierdes un corazon completo"},
+    {"Cuida tus corazones", "Tienes 5 corazones para toda la cancion", "Si se acaban antes de que termine, pierdes"},
+    {"Listo?", "La cancion del tutorial es lenta y suena una campanita", "justo cuando hay que picar. Suerte!"}
+};
+
+//Variables del tutorial
+static int pantalla_tutorial = 0; //en que pantalla vamos (0 a 4)
+static float tiempo_tutorial = 0.0f; //segundos en la pantalla actual (para las animaciones)
+static Enemigo *enemigo_tutorial = NULL; //contra quien peleamos al terminar el tutorial
+static int tutorial_visto = 0; //1 = ya se mostro en esta partida y no se repite
+
 //El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
@@ -227,6 +254,15 @@ void empezar_musica(const char *archivo)
     }
 }
 
+//Se llama cuando el heroe toca al enemigo del tutorial: primero se explica y luego se pelea
+void iniciar_tutorial(Enemigo *enemigo)
+{
+    enemigo_tutorial = enemigo; //lo guardamos para empezar el combate contra el al terminar
+    pantalla_tutorial = 0;
+    tiempo_tutorial = 0.0f;
+    pila_push(&pila, ESTADO_TUTORIAL);
+}
+
 //Se llama cuando el heroe toca a un enemigo: guarda contra quien peleamos y mete el COMBATE en la pila
 void iniciar_combate(Enemigo *enemigo)
 {
@@ -282,6 +318,8 @@ void reiniciar_mundo(void)
     enemigo_prueba.color = (Color){60, 70, 140, 255};
     enemigo_prueba.vivo = 1;
     enemigo_prueba.partitura = &PARTITURA_TUTORIAL;
+    enemigo_prueba.es_tutorial = 1;
+    tutorial_visto = 0; //en cada partida nueva se vuelve a mostrar (se puede saltar con S)
 
     //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
     camara.position = DISTANCIA_CAMARA; //la posición de la camara en el mundo
@@ -373,7 +411,15 @@ void actualizar_exploracion(float dt)
         BoundingBox caja_enemigo = caja_de(enemigo_prueba.pos, (Vector3){enemigo_prueba.tam, enemigo_prueba.tam, enemigo_prueba.tam});
         if (CheckCollisionBoxes(caja_heroe, caja_enemigo))
         {
-            iniciar_combate(&enemigo_prueba); //el & manda la direccion del enemigo, no una copia
+            //Si es el enemigo del tutorial y todavia no lo vemos, primero va el tutorial
+            if (enemigo_prueba.es_tutorial && !tutorial_visto)
+            {
+                iniciar_tutorial(&enemigo_prueba);
+            }
+            else
+            {
+                iniciar_combate(&enemigo_prueba); //el & manda la direccion del enemigo, no una copia
+            }
             return;
         }
     }
@@ -407,35 +453,47 @@ void dibujar_corazon(float x, float y, float tam, Color color)
 
 //(x0, y0) es donde empieza el primer corazon. Lo recibimos como parametro porque
 //en la exploracion van arriba a la izquierda y en el combate van debajo de la cara del heroe
-void dibujar_hud(float x0, float y0)
+//Dibuja UN corazon de la vida: 2 medios o mas = lleno, 1 = medio, 0 o menos = vacio.
+//Antes esto estaba dentro del for de dibujar_hud, pero el tutorial necesita dibujar corazones sueltos
+void dibujar_corazon_vida(float x, float y, float tam, int medios_de_este)
 {
-    const float tam = 36.0f; //ancho de cada corazon
     const Color ROJO = {220, 40, 50, 255};
     const Color VACIO = {70, 70, 80, 255};
+
+    dibujar_corazon(x, y, tam, VACIO); //primero siempre el corazon vacio (gris)
+
+    if (medios_de_este >= 2)
+    {
+        dibujar_corazon(x, y, tam, ROJO); //corazon lleno encima del gris
+    }
+    else if (medios_de_este == 1)
+    {
+        //Medio corazon: BeginScissorMode solo deja dibujar dentro de un rectangulo,
+        //asi que dibujamos el corazon rojo completo pero solo se ve su mitad izquierda
+        BeginScissorMode((int)x, (int)y, (int)(tam / 2), (int)tam);
+            dibujar_corazon(x, y, tam, ROJO);
+        EndScissorMode();
+    }
+}
+
+//Dibuja los 5 corazones con 'medios' de vida. Recibe los medios (y no usa heroe.vida_medios)
+//porque el tutorial tambien dibuja corazones con una vida de ejemplo
+void dibujar_vidas(float x0, float y0, int medios)
+{
+    const float tam = 36.0f; //ancho de cada corazon
 
     //Un corazon por cada 2 medios (10 medios = 5 corazones)
     for (int i = 0; i < VIDA_MAX_MEDIOS / 2; i++)
     {
         float x = x0 + i * (tam + 8); //cada corazon 8 pixeles despues del anterior
-
-        //Cuantos medios le tocan a este corazon: 2 o mas = lleno, 1 = medio, 0 o menos = vacio
-        int medios_de_este = heroe.vida_medios - i * 2;
-
-        dibujar_corazon(x, y0, tam, VACIO); //primero siempre el corazon vacio (gris)
-
-        if (medios_de_este >= 2)
-        {
-            dibujar_corazon(x, y0, tam, ROJO); //corazon lleno encima del gris
-        }
-        else if (medios_de_este == 1)
-        {
-            //Medio corazon: BeginScissorMode solo deja dibujar dentro de un rectangulo,
-            //asi que dibujamos el corazon rojo completo pero solo se ve su mitad izquierda
-            BeginScissorMode((int)x, (int)y0, (int)(tam / 2), (int)tam);
-                dibujar_corazon(x, y0, tam, ROJO);
-            EndScissorMode();
-        }
+        dibujar_corazon_vida(x, y0, tam, medios - i * 2); //los medios que le tocan a este corazon
     }
+}
+
+//El HUD dibuja los corazones con la vida real del heroe
+void dibujar_hud(float x0, float y0)
+{
+    dibujar_vidas(x0, y0, heroe.vida_medios);
 }
 
 void dibujar_exploracion(void)
@@ -757,6 +815,182 @@ void dibujar_combate(void)
 }
 
 
+//Estado: TUTORIAL
+//Son 5 pantallas que explican el combate, cada una con una animacion que se repite.
+//Enter, espacio o clic: siguiente. Retroceso: anterior. S: saltar todo
+
+//Quita el tutorial de la pila y empieza el combate contra el enemigo que lo activo
+void terminar_tutorial(void)
+{
+    tutorial_visto = 1;
+    pila_pop(&pila); //sale TUTORIAL y queda EXPLORACION arriba
+    iniciar_combate(enemigo_tutorial); //y encima entra el COMBATE
+    enemigo_tutorial = NULL;
+}
+
+void actualizar_tutorial(float dt)
+{
+    tiempo_tutorial += dt;
+
+    //Siguiente pantalla (en la ultima, empieza el combate)
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    {
+        if (pantalla_tutorial < NUM_PANTALLAS_TUTORIAL - 1)
+        {
+            pantalla_tutorial++;
+            tiempo_tutorial = 0.0f; //cada pantalla empieza su animacion desde cero
+        }
+        else
+        {
+            terminar_tutorial();
+        }
+    }
+    //Pantalla anterior
+    else if (IsKeyPressed(KEY_BACKSPACE) && pantalla_tutorial > 0)
+    {
+        pantalla_tutorial--;
+        tiempo_tutorial = 0.0f;
+    }
+    //Saltar el tutorial completo
+    else if (IsKeyPressed(KEY_S))
+    {
+        terminar_tutorial();
+    }
+}
+
+//Dibuja un circulo de ejemplo con su anillo. 'progreso' va de 0 (aparece) a 1 (momento de picar)
+void dibujar_circulo_ejemplo(Vector2 pos, float progreso)
+{
+    float radio_anillo = RADIO_NOTA * 3.0f + (RADIO_NOTA - RADIO_NOTA * 3.0f) * progreso; //el mismo lerp del combate
+    DrawCircleV(pos, RADIO_NOTA, Fade(PINK, progreso));
+    DrawCircleLinesV(pos, RADIO_NOTA, Fade(RAYWHITE, progreso));
+    DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, progreso));
+}
+
+//La animacion de cada pantalla. (cx, cy) es el centro de la zona de la animacion
+void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
+{
+    if (pantalla == 0)
+    {
+        //Una barra de cancion que se llena en 4 segundos y vuelve a empezar.
+        //fmodf es el residuo con decimales: fmodf(5.5, 4) = 1.5, asi la animacion se repite sola
+        float proporcion = fmodf(t, 4.0f) / 4.0f;
+        Rectangle barra = {cx - 250, cy - 15, 500, 30};
+        DrawRectangleRec(barra, (Color){70, 70, 80, 255});
+        DrawRectangle((int)barra.x, (int)barra.y, (int)(barra.width * proporcion), (int)barra.height, PINK);
+        DrawRectangleLinesEx(barra, 2, RAYWHITE);
+
+        //Cuando la barra se llena aparece el aviso
+        if (proporcion > 0.85f)
+        {
+            const char *texto = "Enemigo derrotado!";
+            DrawText(texto, (int)(cx - MeasureText(texto, 30) / 2), (int)(cy + 35), 30, SKYBLUE);
+        }
+    }
+    else if (pantalla == 1)
+    {
+        //Un ciclo de 2 segundos: el anillo se cierra en 1.5 s y en el segundo 1.5 "picamos"
+        float ciclo = fmodf(t, 2.0f);
+        float progreso = ciclo / 1.5f;
+        if (progreso > 1.0f) progreso = 1.0f;
+
+        Vector2 pos = {cx, cy};
+        if (ciclo < 1.5f)
+        {
+            dibujar_circulo_ejemplo(pos, progreso);
+        }
+        else
+        {
+            //Ya se pico: un destello que crece y el texto de PERFECTO
+            float d = (ciclo - 1.5f) / 0.5f; //de 0 a 1 en el medio segundo que queda
+            DrawCircleLinesV(pos, RADIO_NOTA + d * 40, Fade(SKYBLUE, 1.0f - d));
+            DrawText("PERFECTO", (int)(cx - MeasureText("PERFECTO", 30) / 2), (int)(cy - RADIO_NOTA - 40 - d * 20), 30, Fade(SKYBLUE, 1.0f - d));
+        }
+
+        //El "mouse": un triangulo que esta encima del circulo
+        DrawTriangle((Vector2){cx + 10, cy + 5}, (Vector2){cx + 14, cy + 30}, (Vector2){cx + 28, cy + 22}, RAYWHITE);
+    }
+    else if (pantalla == 2)
+    {
+        //Los tres juicios lado a lado, cada uno con el corazon que te deja
+        const char *nombres[3] = {"PERFECTO", "BIEN", "FALLO"};
+        const char *efectos[3] = {"no pierdes vida", "-1/2 corazon", "-1 corazon"};
+        Color colores[3] = {SKYBLUE, GREEN, RED};
+        int medios_que_quedan[3] = {2, 1, 0}; //lleno, medio y vacio
+
+        for (int i = 0; i < 3; i++)
+        {
+            float x = cx + (i - 1) * 230; //uno a la izquierda, uno al centro y uno a la derecha
+            DrawText(nombres[i], (int)(x - MeasureText(nombres[i], 30) / 2), (int)(cy - 60), 30, colores[i]);
+
+            //Un solo corazon, centrado debajo del nombre
+            dibujar_corazon_vida(x - 18, cy - 10, 36, medios_que_quedan[i]);
+
+            DrawText(efectos[i], (int)(x - MeasureText(efectos[i], 20) / 2), (int)(cy + 40), 20, LIGHTGRAY);
+        }
+    }
+    else if (pantalla == 3)
+    {
+        //Los corazones se van vaciando: medio corazon cada medio segundo y luego vuelven a llenarse
+        int medios = VIDA_MAX_MEDIOS - ((int)(t * 2.0f) % (VIDA_MAX_MEDIOS + 1));
+        float ancho = 5 * 36 + 4 * 8; //5 corazones de 36 px con 8 px entre ellos
+        dibujar_vidas(cx - ancho / 2, cy - 18, medios);
+
+        if (medios == 0)
+        {
+            DrawText("Perdiste", (int)(cx - MeasureText("Perdiste", 30) / 2), (int)(cy + 35), 30, RED);
+        }
+    }
+    else
+    {
+        //Un circulo que late al ritmo de la cancion del tutorial (100 BPM = un latido cada 0.6 s)
+        float latido = fmodf(t, 0.6f) / 0.6f; //de 0 a 1 en cada beat
+        float radio = RADIO_NOTA * (1.0f + 0.25f * (1.0f - latido));
+        DrawCircleV((Vector2){cx, cy}, radio, PINK);
+        DrawText("GO", (int)(cx - MeasureText("GO", 40) / 2), (int)(cy - 20), 40, RAYWHITE);
+    }
+}
+
+void dibujar_tutorial(void)
+{
+    //Fondo igual al del combate para que se sienta parte de el
+    DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
+
+    //El panel del centro
+    Rectangle panel = {190, 90, 900, 540};
+    DrawRectangleRec(panel, (Color){20, 12, 28, 255});
+    DrawRectangleLinesEx(panel, 3, PINK);
+
+    //Cada pantalla aparece poco a poco (en 0.3 s) para que el cambio no sea brusco
+    float alpha = tiempo_tutorial / 0.3f;
+    if (alpha > 1.0f) alpha = 1.0f;
+
+    const PantallaTutorial *p = &PANTALLAS_TUTORIAL[pantalla_tutorial];
+    float cx = panel.x + panel.width / 2;
+
+    DrawText("TUTORIAL", (int)(cx - MeasureText("TUTORIAL", 20) / 2), (int)panel.y + 20, 20, GRAY);
+    DrawText(p->titulo, (int)(cx - MeasureText(p->titulo, 40) / 2), (int)panel.y + 55, 40, Fade(PINK, alpha));
+    DrawText(p->linea1, (int)(cx - MeasureText(p->linea1, 24) / 2), (int)panel.y + 120, 24, Fade(RAYWHITE, alpha));
+    DrawText(p->linea2, (int)(cx - MeasureText(p->linea2, 24) / 2), (int)panel.y + 155, 24, Fade(RAYWHITE, alpha));
+
+    //La animacion va en medio del panel
+    dibujar_demo_tutorial(pantalla_tutorial, tiempo_tutorial, cx, panel.y + 320);
+
+    //Puntitos abajo: uno por pantalla, el actual en rosa
+    for (int i = 0; i < NUM_PANTALLAS_TUTORIAL; i++)
+    {
+        float x = cx + (i - (NUM_PANTALLAS_TUTORIAL - 1) / 2.0f) * 30;
+        DrawCircle((int)x, (int)(panel.y + panel.height - 70), 7, (i == pantalla_tutorial) ? PINK : (Color){80, 80, 95, 255});
+    }
+
+    //Controles (en la ultima pantalla Enter ya empieza el combate)
+    const char *ayuda = (pantalla_tutorial == NUM_PANTALLAS_TUTORIAL - 1)
+        ? "Enter: empezar el combate   Retroceso: anterior"
+        : "Enter o clic: siguiente   Retroceso: anterior   S: saltar";
+    DrawText(ayuda, (int)(cx - MeasureText(ayuda, 20) / 2), (int)(panel.y + panel.height - 40), 20, GRAY);
+}
+
+
 //Estado: PAUSA
 
 void actualizar_pausa(void)
@@ -911,6 +1145,7 @@ void dibujar_estado(Estado estado)
         case ESTADO_CINEMATICA: dibujar_cinematica(); break;
         case ESTADO_EXPLORACION: dibujar_exploracion(); break;
         case ESTADO_COMBATE: dibujar_combate(); break;
+        case ESTADO_TUTORIAL: dibujar_tutorial(); break;
         case ESTADO_PAUSA:
             //Primero dibujamos el estado de abajo (congelado) y despues el aviso de pausa encima
             dibujar_estado(pila_debajo(&pila));
@@ -964,6 +1199,7 @@ int main(void)
             case ESTADO_EXPLORACION: actualizar_exploracion(dt); break;
             case ESTADO_PAUSA: actualizar_pausa(); break;
             case ESTADO_COMBATE: actualizar_combate(dt); break;
+            case ESTADO_TUTORIAL: actualizar_tutorial(dt); break;
             default: break; //los demas estados todavia no tienen funcion
         }
 
