@@ -20,7 +20,8 @@ typedef enum Estado
     ESTADO_MENU,
     ESTADO_CINEMATICA,
     ESTADO_EXPLORACION,
-    ESTADO_PAUSA
+    ESTADO_PAUSA,
+    ESTADO_COMBATE
 } Estado;
 
 //Cada nodo guarda un estado y apunta al nodo que esta debajo

@@ -1,6 +1,7 @@
 //Librerias
 #include "raylib.h"
 #include <math.h>
+#include <stddef.h> //para usar NULL (puntero que no apunta a nada)
 #include "pila_estados.h" //Nuestra pila de estados (menu, exploracion, pausa...)
 
 //Constantes de la ventana
@@ -11,8 +12,8 @@
 #define TAM_MAPA 20.0f
 #define NUM_PAREDES 4
 
-//La vida del heroe se guarda en MEDIOS con un entero: 5 vidas = 10 medios.
-//Asi "quitar media vida" es restar 1 y nunca hay errores de decimales.
+//La vida del heroe se guarda en MEDIOS con un entero: 5 vidas = 10 medios
+//Asi "quitar media vida" es restar 1 y nunca hay errores de decimales
 #define VIDA_MAX_MEDIOS 10
 
 
@@ -32,10 +33,21 @@ typedef struct Pared
     Color color;
 } Pared;
 
+//Un enemigo en el mapa. Cuando el heroe lo toca empieza el combate
+typedef struct Enemigo
+{
+    const char *nombre; //lo que se muestra en el combate
+    Vector3 pos; //posicion del centro en el mapa
+    float tam; //lado del cubo (por ahora los enemigos tambien son cubos)
+    Color color;
+    int vida_max_medios; //vida con la que empieza el combate (en medios, como el heroe)
+    int vivo; //1 = sigue en el mapa, 0 = ya lo vencimos y desaparece
+} Enemigo;
+
 
 //Variables globales del juego
 //Antes estaban dentro del main, pero ahora varias funciones (actualizar y dibujar) las necesitan,
-//por eso van aqui arriba. El "static" hace que solo este archivo las pueda ver.
+//por eso van aqui arriba. El "static" hace que solo este archivo las pueda ver
 
 //La pila que guarda en que estado esta el juego
 static PilaEstados pila;
@@ -50,7 +62,7 @@ static Pared paredes[NUM_PAREDES] =
     {{-4.0f, 1.0f, -3.0f}, {6.0f, 2.0f, 1.0f}, GRAY},
     {{5.0f, 1.0f,  2.0f}, {1.0f, 2.0f, 6.0f}, GRAY},
     {{3.0f, 1.0f, -6.0f}, {1.0f, 2.0f, 4.0f}, GRAY},
-    {{-2.0f, 0.5f,  4.0f}, {2.0f, 1.0f, 2.0f}, BROWN}, // una caja
+    {{-2.0f, 0.5f,  4.0f}, {2.0f, 1.0f, 2.0f}, BROWN}, //una caja
 };
 
 //La direcciones de la camara sobre el piso. Como la camara esta en diagonal,
@@ -60,6 +72,13 @@ static const Vector3 DERECHA  = {0.7071f, 0.0f, -0.7071f};
 
 //La distancia fija de la camara al heroe (para seguirlo)
 static const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f};
+
+//Enemigo de prueba (en la siguiente seccion pondremos a los guardias de verdad)
+static Enemigo enemigo_prueba;
+
+//Variables del combate
+static Enemigo *enemigo_actual = NULL; //apunta al enemigo contra el que estamos peleando
+static int vida_enemigo_medios = 0; //la vida que le queda al enemigo en este combate
 
 //Variables del menu principal
 #define NUM_OPCIONES 3
@@ -97,6 +116,33 @@ int choca_con_paredes(Vector3 pos, float tam)
 }
 
 
+//Empezar y terminar un combate
+
+//Se llama cuando el heroe toca a un enemigo: guarda contra quien peleamos y mete el COMBATE en la pila
+void iniciar_combate(Enemigo *enemigo)
+{
+    enemigo_actual = enemigo; //guardamos la direccion del enemigo para poder "matarlo" al ganar
+    vida_enemigo_medios = enemigo->vida_max_medios; //el enemigo empieza con toda su vida
+    pila_push(&pila, ESTADO_COMBATE);
+}
+
+//Ganamos: el enemigo desaparece del mapa y regresamos a la exploracion con un pop
+void ganar_combate(void)
+{
+    enemigo_actual->vivo = 0; //como es un puntero, esto cambia al enemigo original del mapa
+    enemigo_actual = NULL;
+    pila_pop(&pila);
+}
+
+//Perdimos: igual que en la exploracion, vaciamos la pila y regresamos al menu
+void perder_combate(void)
+{
+    enemigo_actual = NULL;
+    pila_vaciar(&pila);
+    pila_push(&pila, ESTADO_MENU);
+}
+
+
 //Estado: EXPLORACION
 
 //Pone al heroe y a la camara en su posicion inicial
@@ -108,6 +154,14 @@ void reiniciar_mundo(void)
     heroe.tam = 1.0f;
     heroe.velocidad = 5.0f;
     heroe.vida_medios = VIDA_MAX_MEDIOS; //empieza con los 5 corazones llenos
+
+    //El enemigo de prueba: un "Guardia" con 10 vidas (20 medios), en una esquina libre del mapa
+    enemigo_prueba.nombre = "Guardia";
+    enemigo_prueba.pos = (Vector3){-6.0f, 0.6f, 6.0f};
+    enemigo_prueba.tam = 1.2f;
+    enemigo_prueba.color = (Color){60, 70, 140, 255};
+    enemigo_prueba.vida_max_medios = 20;
+    enemigo_prueba.vivo = 1;
 
     //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
     camara.position = DISTANCIA_CAMARA; //la posición de la camara en el mundo
@@ -191,6 +245,19 @@ void actualizar_exploracion(float dt)
     if (heroe.pos.z >  limite) heroe.pos.z =  limite;
     if (heroe.pos.z < -limite) heroe.pos.z = -limite;
 
+    //Si el heroe toca al enemigo (y sigue vivo), empieza el combate.
+    //Es la misma colision AABB de las paredes, pero en vez de detener al heroe, cambia de estado.
+    if (enemigo_prueba.vivo)
+    {
+        BoundingBox caja_heroe = caja_de(heroe.pos, (Vector3){heroe.tam, heroe.tam, heroe.tam});
+        BoundingBox caja_enemigo = caja_de(enemigo_prueba.pos, (Vector3){enemigo_prueba.tam, enemigo_prueba.tam, enemigo_prueba.tam});
+        if (CheckCollisionBoxes(caja_heroe, caja_enemigo))
+        {
+            iniciar_combate(&enemigo_prueba); //el & manda la direccion del enemigo, no una copia
+            return;
+        }
+    }
+
     //Suavizamos el movimiento de la camara para que siga al heroe, pero con un poco de retraso.
     float t = 5.0f * dt;
     if (t > 1.0f) t = 1.0f;
@@ -218,11 +285,11 @@ void dibujar_corazon(float x, float y, float tam, Color color)
     DrawTriangle((Vector2){x, y + r * 1.3f}, (Vector2){x + tam / 2, y + tam}, (Vector2){x + tam, y + r * 1.3f}, color);
 }
 
-void dibujar_hud(void)
+//(x0, y0) es donde empieza el primer corazon. Lo recibimos como parametro porque
+//en la exploracion van arriba a la izquierda y en el combate van debajo de la cara del heroe
+void dibujar_hud(float x0, float y0)
 {
     const float tam = 36.0f; //ancho de cada corazon
-    const float x0 = 20.0f; //donde empieza el primer corazon
-    const float y0 = 45.0f;
     const Color ROJO = {220, 40, 50, 255};
     const Color VACIO = {70, 70, 80, 255};
 
@@ -254,7 +321,7 @@ void dibujar_hud(void)
 void dibujar_exploracion(void)
 {
     //Todo lo 3D va entre BeginMode3D y EndMode3D.
-    //BeginMode3D activa la proyeccion de la camara y el z-buffer.
+    //BeginMode3D activa la proyeccion de la camara y el z-buffer
     BeginMode3D(camara);
 
         //Dibujamos el piso (un poco abajo de 0 para que no se pelee con la rejilla)
@@ -272,11 +339,111 @@ void dibujar_exploracion(void)
         DrawCube(heroe.pos, heroe.tam, heroe.tam, heroe.tam, (Color){ 200, 60, 60, 255 });
         DrawCubeWires(heroe.pos, heroe.tam, heroe.tam, heroe.tam, MAROON);
 
+        //Dibujamos al enemigo solo si sigue vivo (al vencerlo desaparece)
+        if (enemigo_prueba.vivo)
+        {
+            float t = enemigo_prueba.tam;
+            DrawCube(enemigo_prueba.pos, t, t, t, enemigo_prueba.color);
+            DrawCubeWires(enemigo_prueba.pos, t, t, t, DARKBLUE);
+        }
+
     EndMode3D();
 
     // Texto 2D encima de la escena
     DrawText("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
-    dibujar_hud(); //los corazones van al final para que queden encima de todo
+    dibujar_hud(20.0f, 45.0f); //los corazones van al final para que queden encima de todo
+}
+
+
+//Estado: COMBATE
+//Por ahora solo esta la pantalla y unas teclas temporales para probar ganar y perder.
+//En los siguientes commits llegan los circulos del juego de ritmo.
+
+void actualizar_combate(float dt)
+{
+    (void)dt; //todavia no lo usamos; los circulos lo van a necesitar (esto evita una advertencia)
+
+    //P: pausar tambien funciona en el combate (la pila guarda que estabamos peleando)
+    if (IsKeyPressed(KEY_P))
+    {
+        pila_push(&pila, ESTADO_PAUSA);
+        return;
+    }
+
+    //TEMPORAL: 1 = golpe perfecto (el enemigo pierde 1 vida), 2 = fallo (el heroe pierde 1 vida)
+    if (IsKeyPressed(KEY_ONE))
+    {
+        vida_enemigo_medios -= 2;
+    }
+    if (IsKeyPressed(KEY_TWO))
+    {
+        heroe.vida_medios -= 2;
+    }
+
+    //Revisamos si alguien se quedo sin vida
+    if (vida_enemigo_medios <= 0)
+    {
+        ganar_combate();
+    }
+    else if (heroe.vida_medios <= 0)
+    {
+        perder_combate();
+    }
+}
+
+//Dibuja un "retrato" con marco, una cara provisional y el nombre debajo.
+//Mas adelante aqui ira la cara de verdad (tu rostro para el brujo).
+void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara)
+{
+    DrawRectangleRec(r, (Color){25, 25, 35, 255}); //fondo del marco
+    DrawRectangleLinesEx(r, 3, PINK); //borde del marco
+
+    //Cara provisional: un circulo con dos ojos, centrada en el marco
+    float cx = r.x + r.width / 2;
+    float cy = r.y + r.height / 2 - 10;
+    float radio = r.height * 0.32f;
+    DrawCircle((int)cx, (int)cy, radio, color_cara);
+    DrawCircle((int)(cx - radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
+    DrawCircle((int)(cx + radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
+
+    //Nombre centrado abajo del marco
+    DrawText(nombre, (int)(cx - MeasureText(nombre, 22) / 2), (int)(r.y + r.height - 28), 22, RAYWHITE);
+}
+
+void dibujar_combate(void)
+{
+    //Fondo del combate (morado oscuro para que se note que ya no estamos explorando)
+    DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
+
+    //Lado izquierdo: arriba el enemigo y abajo el heroe (mas chico)
+    Rectangle marco_enemigo = {40, 40, 320, 300};
+    Rectangle marco_heroe = {90, 430, 220, 190};
+    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color);
+    dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255});
+
+    //Barra de vida del enemigo debajo de su retrato.
+    //El ancho de la parte roja es proporcional a la vida que le queda: ancho_total * vida / vida_maxima
+    Rectangle barra = {40, 355, 320, 22};
+    float proporcion = (float)vida_enemigo_medios / (float)enemigo_actual->vida_max_medios;
+    DrawRectangleRec(barra, (Color){70, 70, 80, 255}); //fondo gris (la vida que ya perdio)
+    DrawRectangle((int)barra.x, (int)barra.y, (int)(barra.width * proporcion), (int)barra.height, (Color){220, 40, 50, 255});
+    DrawRectangleLinesEx(barra, 2, RAYWHITE);
+    //Texto "vidas / vidas maximas" centrado en la barra (TextFormat funciona como printf pero regresa el texto)
+    const char *texto_vida = TextFormat("%d / %d", vida_enemigo_medios / 2, enemigo_actual->vida_max_medios / 2);
+    DrawText(texto_vida, (int)(barra.x + barra.width / 2 - MeasureText(texto_vida, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
+
+    //Los corazones del heroe debajo de su retrato
+    dibujar_hud(90.0f, 635.0f);
+
+    //Lado derecho: el area donde van a aparecer los circulos del juego de ritmo
+    Rectangle area = {420, 40, 820, 640};
+    DrawRectangleRec(area, (Color){20, 12, 28, 255});
+    DrawRectangleLinesEx(area, 3, PINK);
+
+    const char *aviso = "Aqui apareceran los circulos";
+    DrawText(aviso, (int)(area.x + area.width / 2 - MeasureText(aviso, 30) / 2), 320, 30, GRAY);
+    const char *ayuda = "Temporal - 1: golpe perfecto   2: fallo   P: pausa";
+    DrawText(ayuda, (int)(area.x + area.width / 2 - MeasureText(ayuda, 20) / 2), 370, 20, GRAY);
 }
 
 
@@ -433,6 +600,7 @@ void dibujar_estado(Estado estado)
         case ESTADO_MENU: dibujar_menu(); break;
         case ESTADO_CINEMATICA: dibujar_cinematica(); break;
         case ESTADO_EXPLORACION: dibujar_exploracion(); break;
+        case ESTADO_COMBATE: dibujar_combate(); break;
         case ESTADO_PAUSA:
             //Primero dibujamos el estado de abajo (congelado) y despues el aviso de pausa encima
             dibujar_estado(pila_debajo(&pila));
@@ -477,6 +645,7 @@ int main(void)
             case ESTADO_CINEMATICA: actualizar_cinematica(); break;
             case ESTADO_EXPLORACION: actualizar_exploracion(dt); break;
             case ESTADO_PAUSA: actualizar_pausa(); break;
+            case ESTADO_COMBATE: actualizar_combate(dt); break;
             default: break; //los demas estados todavia no tienen funcion
         }
 
