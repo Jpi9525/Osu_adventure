@@ -1,0 +1,16 @@
+#Contrasenas y configuracion local (nunca se suben)
+.env
+.streamlit/secrets.toml
+
+#Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+#Partidas que exporta el juego (se cargan desde la app, no se versionan)
+partidas_exportadas/
+
+#Sistema
+.DS_Store
+Thumbs.db

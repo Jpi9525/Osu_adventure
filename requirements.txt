@@ -1,0 +1,4 @@
+streamlit>=1.40
+pymongo>=4.10
+pandas>=2.2
+python-dotenv>=1.0
