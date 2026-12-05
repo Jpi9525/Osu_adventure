@@ -19,7 +19,11 @@
 //Constantes del combate de ritmo
 #define TIEMPO_APARICION 1.0f //la nota aparece 1 segundo antes de su golpe (lo que tarda el anillo en cerrarse)
 #define RADIO_NOTA 45.0f //radio del circulo que hay que picar
-#define MARGEN_FALLO 0.2f //si pasan 0.2 segundos despues del golpe y no se pico, la nota se pierde
+
+//Ventanas de tiempo para calificar un clic: que tan lejos del golpe exacto fue, antes o despues
+#define VENTANA_PERFECTO 0.08f //a menos de 0.08 s del golpe: perfecto, no quita vida
+#define VENTANA_BIEN 0.18f //a menos de 0.18 s: bien, quita medio corazon. Mas lejos es fallo y quita uno completo
+#define DURACION_JUICIO 0.6f //cuanto tiempo se ve el texto "PERFECTO", "BIEN" o "FALLO"
 
 
 //Estructuras
@@ -142,7 +146,17 @@ static int musica_pausada = 0; //1 si la pausamos con P (para reanudarla al volv
 //Variables del combate de ritmo
 static float tiempo_combate = 0.0f; //segundos que lleva el combate (en la pausa no avanza)
 static int nota_actual = 0; //la proxima nota que toca picar 
-static int notas_perdidas = 0; //TEMPORAL: cuantas se pasaron sin picar
+
+//Cuantas notas van de cada tipo (tambien nos van a servir para exportar la partida a la base de datos)
+static int perfectos = 0;
+static int buenos = 0;
+static int fallos = 0;
+
+//El ultimo juicio, para dibujar el texto encima de la nota que se califico
+static const char *juicio_texto = NULL; //"PERFECTO", "BIEN" o "FALLO" (NULL = no hay nada que mostrar)
+static Color juicio_color;
+static Vector2 juicio_pos;
+static float juicio_inicio = 0.0f; //en que segundo del combate se califico
 
 //El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
@@ -221,7 +235,10 @@ void iniciar_combate(Enemigo *enemigo)
     //El ritmo empieza desde cero: reloj en 0, la primera nota de la partitura y la cancion desde el inicio
     tiempo_combate = 0.0f;
     nota_actual = 0;
-    notas_perdidas = 0;
+    perfectos = 0;
+    buenos = 0;
+    fallos = 0;
+    juicio_texto = NULL;
     empezar_musica(enemigo->partitura->archivo_musica);
 
     pila_push(&pila, ESTADO_COMBATE);
@@ -459,8 +476,9 @@ void dibujar_exploracion(void)
 
 
 //Estado: COMBATE
-//Ya salen los circulos siguiendo la partitura, pero todavia no se pueden picar (eso es otro commit)
-//El enemigo ya no tiene vida: se gana sobreviviendo hasta que se acaba la cancion
+//Los circulos salen siguiendo la partitura y hay que picarlos cuando el anillo toca el circulo.
+//Perfecto no quita vida, bien quita medio corazon y fallo quita uno completo.
+//El enemigo no tiene vida: se gana sobreviviendo hasta que se acaba la cancion
 
 //Cuantas notas tiene la partitura del enemigo actual
 int total_notas(void)
@@ -479,6 +497,61 @@ float tiempo_de_nota(int n)
 {
     const Partitura *p = enemigo_actual->partitura;
     return p->desfase + nota_de(n)->beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
+}
+
+//Califica la nota actual, quita la vida que toque y pasa a la siguiente
+//tipo: 0 = perfecto, 1 = bien, 2 = fallo
+void calificar_nota(int tipo)
+{
+    if (tipo == 0)
+    {
+        perfectos++;
+        juicio_texto = "PERFECTO";
+        juicio_color = SKYBLUE;
+    }
+    else if (tipo == 1)
+    {
+        buenos++;
+        heroe.vida_medios -= 1; //medio corazon
+        juicio_texto = "BIEN";
+        juicio_color = GREEN;
+    }
+    else
+    {
+        fallos++;
+        heroe.vida_medios -= 2; //un corazon completo
+        juicio_texto = "FALLO";
+        juicio_color = RED;
+    }
+
+    //Guardamos donde y cuando, para que el texto salga encima de esa nota y luego desaparezca
+    juicio_pos = nota_de(nota_actual)->pos;
+    juicio_inicio = tiempo_combate;
+
+    nota_actual++; //la siguiente pasa a ser la actual
+}
+
+//Revisa si el jugador pico la nota actual y la califica segun que tan cerca del golpe fue
+void revisar_clic(void)
+{
+    //Se puede picar con el clic izquierdo o con Z / X (como en osu, apuntas con el mouse y picas con el teclado)
+    int pico = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_Z) || IsKeyPressed(KEY_X);
+    if (!pico) return;
+    if (nota_actual >= total_notas()) return; //ya no quedan notas
+
+    //Si la nota todavia no aparece, el clic no cuenta (asi no te castigamos por picar al aire)
+    float falta = tiempo_de_nota(nota_actual) - tiempo_combate;
+    if (falta > TIEMPO_APARICION) return;
+
+    //El mouse tiene que estar dentro del circulo, si picas fuera no pasa nada
+    if (!CheckCollisionPointCircle(GetMousePosition(), nota_de(nota_actual)->pos, RADIO_NOTA)) return;
+
+    //Que tan lejos del golpe fue. fabsf es el valor absoluto, da igual si fue antes o despues
+    float error = fabsf(falta);
+
+    if (error <= VENTANA_PERFECTO) calificar_nota(0);
+    else if (error <= VENTANA_BIEN) calificar_nota(1);
+    else calificar_nota(2); //picaste demasiado pronto
 }
 
 void actualizar_combate(float dt)
@@ -521,19 +594,15 @@ void actualizar_combate(float dt)
         tiempo_combate += dt;
     }
 
-    //Si a la nota actual ya se le paso su golpe por mas de MARGEN_FALLO, se perdio y pasamos a la siguiente.
+    //Primero el clic y luego las notas vencidas, asi si picaste justo a tiempo en este cuadro cuenta el clic
+    revisar_clic();
+
+    //Si a la nota actual ya se le paso su golpe por mas de VENTANA_BIEN y nadie la pico, es fallo.
     //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez.
     //nota_actual < total_notas() va primero para nunca salirnos del arreglo
-    while (nota_actual < total_notas() && tiempo_combate > tiempo_de_nota(nota_actual) + MARGEN_FALLO)
+    while (nota_actual < total_notas() && tiempo_combate > tiempo_de_nota(nota_actual) + VENTANA_BIEN)
     {
-        nota_actual++;
-        notas_perdidas++;
-    }
-
-    //TEMPORAL: 2 = fallo (el heroe pierde 1 vida). En el commit del clic esto lo deciden los circulos
-    if (IsKeyPressed(KEY_TWO))
-    {
-        heroe.vida_medios -= 2;
+        calificar_nota(2); //calificar_nota ya hace el nota_actual++
     }
 
     //Si el heroe se queda sin vida antes de que acabe la cancion, perdimos
@@ -614,6 +683,20 @@ void dibujar_notas(void)
     }
 }
 
+//Dibuja el texto del ultimo juicio: sube un poco y se desvanece en DURACION_JUICIO segundos
+void dibujar_juicio(void)
+{
+    if (juicio_texto == NULL) return;
+
+    float t = (tiempo_combate - juicio_inicio) / DURACION_JUICIO; //va de 0 a 1
+    if (t > 1.0f) return; //ya se termino de ver
+
+    float alpha = 1.0f - t; //se va haciendo transparente
+    int y = (int)(juicio_pos.y - RADIO_NOTA - 30 - t * 30); //arranca arriba de la nota y sube 30 px
+    int x = (int)(juicio_pos.x - MeasureText(juicio_texto, 30) / 2);
+    DrawText(juicio_texto, x, y, 30, Fade(juicio_color, alpha));
+}
+
 void dibujar_combate(void)
 {
     //Fondo del combate (morado oscuro para que se note que ya no estamos explorando)
@@ -651,6 +734,7 @@ void dibujar_combate(void)
     //Los circulos van dentro del area. BeginScissorMode recorta lo que se salga del rectangulo
     BeginScissorMode((int)AREA_RITMO.x, (int)AREA_RITMO.y, (int)AREA_RITMO.width, (int)AREA_RITMO.height);
         dibujar_notas();
+        dibujar_juicio();
     EndScissorMode();
 
     //Antes de que aparezca la primera nota avisamos que se prepare
@@ -660,9 +744,9 @@ void dibujar_combate(void)
         DrawText(aviso, (int)(AREA_RITMO.x + AREA_RITMO.width / 2 - MeasureText(aviso, 40) / 2), 330, 40, RAYWHITE);
     }
 
-    //Textos temporales para probar (se van en el commit del clic)
-    DrawText("Temporal - 2: fallo   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, GRAY);
-    DrawText(TextFormat("Notas perdidas: %d", notas_perdidas), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
+    //Contadores y controles arriba del area
+    DrawText(TextFormat("Perfectos: %d   Bien: %d   Fallos: %d", perfectos, buenos, fallos), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, RAYWHITE);
+    DrawText("Clic / Z / X: picar   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
 
     //Si no se encontro la cancion lo avisamos en rojo (casi siempre es porque la ruta esta mal)
     if (!musica_cargada)
