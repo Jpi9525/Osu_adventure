@@ -1,114 +1,131 @@
 //Librerias
 #include "raylib.h"
 #include <math.h>
-#include <stddef.h> //para usar NULL (puntero que no apunta a nada)
-#include "pila_estados.h" //Nuestra pila de estados (menu, exploracion, pausa...)
-#include "rostro.h" //El rostro como grafo (la mascara del heroe y la cara del brujo)
+#include <stdio.h> //para NULL
+#include "pila_estados.h" //pila de estados del juego
+#include "rostro.h" //rostro como grafo (mascara del heroe)
+#include "caballero.h" //el heroe en 3D del mapa
+#include "luz.h" //iluminacion, materiales y piezas con luz
 
 //Constantes de la ventana
 #define ANCHO_VENTANA 1280
 #define ALTO_VENTANA 720
 
-//Constantes del juego
+//Constantes del mapa
 #define TAM_MAPA 20.0f
-#define NUM_PAREDES 4
+#define NUM_PAREDES 5
 
-//La vida del heroe se guarda en MEDIOS con un entero: 5 vidas = 10 medios
-//Asi "quitar media vida" es restar 1 y nunca hay errores de decimales
+//Iluminacion (para oscurecer: bajar LUZ_AMBIENTE y SOL_INTENSIDAD)
+#define LUZ_AMBIENTE 0.30f
+#define SOL_DIRECCION (Vector3){0.2f, 1.0f, 0.5f} //de donde viene el sol
+#define SOL_COLOR (Color){255, 244, 220, 255}
+#define SOL_INTENSIDAD 0.65f
+#define ANTORCHA_POS (Vector3){-8.0f, 1.4f, 3.5f}
+#define ANTORCHA_COLOR (Color){255, 140, 50, 255}
+#define ANTORCHA_INTENSIDAD 1.3f
+#define ANTORCHA_ALCANCE 6.0f //a esta distancia ya no ilumina
+
+//Vida del heroe en medios corazones (10 = 5 corazones)
 #define VIDA_MAX_MEDIOS 10
 
 //Constantes del combate de ritmo
-#define TIEMPO_APARICION 1.0f //la nota aparece 1 segundo antes de su golpe (lo que tarda el anillo en cerrarse)
-#define RADIO_NOTA 45.0f //radio del circulo que hay que picar
+#define TIEMPO_APARICION 1.0f //segundos antes del golpe en que aparece la nota
+#define RADIO_NOTA 45.0f
 
-//Ventanas de tiempo para calificar un clic: que tan lejos del golpe exacto fue, antes o despues
-#define VENTANA_PERFECTO 0.08f //a menos de 0.08 s del golpe: perfecto, no quita vida
-#define VENTANA_BIEN 0.18f //a menos de 0.18 s: bien, quita medio corazon. Mas lejos es fallo y quita uno completo
-#define DURACION_JUICIO 0.6f
+#define VENTANA_PERFECTO 0.08f //error maximo para perfecto
+#define VENTANA_BIEN 0.18f //error maximo para bien
+#define DURACION_JUICIO 0.6f //cuanto se ve el texto PERFECTO/BIEN/FALLO
 
 //Constantes de los ataques
-#define MAX_ATAQUES 16 //cuantos ataques del enemigo pueden estar volando al mismo tiempo
+#define MAX_ATAQUES 16 //ataques del enemigo volando al mismo tiempo
 
-//El espadazo del heroe: sube (embestida), corta en arco y regresa
-#define TAJO_SUBIDA 0.12f //segundos que tarda en subir
-#define TAJO_CORTE 0.12f //segundos que dura el arco de la espada
-#define TAJO_REGRESO 0.16f //segundos que tarda en bajar
-#define TAJO_ALTURA 120.0f //cuantos pixeles sube el retrato del heroe
+//Espadazo del heroe: sube, corta y regresa
+#define TAJO_SUBIDA 0.12f
+#define TAJO_CORTE 0.12f
+#define TAJO_REGRESO 0.16f
+#define TAJO_ALTURA 120.0f
 #define LARGO_ESPADA 130.0f
-#define ANGULO_TAJO 60.0f //la espada gira de -60 a +60 grados (0 = apuntando hacia arriba)
-#define DURACION_SACUDIDA 0.25f //cuanto tiempo tiembla un retrato al recibir un golpe //cuanto tiempo se ve el texto "PERFECTO", "BIEN" o "FALLO"
+#define ANGULO_TAJO 60.0f
+#define DURACION_SACUDIDA 0.25f //tiempo que tiembla un retrato al recibir golpe
 
 
 //Estructuras
 typedef struct Heroe
 {
-    Vector3 pos; //posicion del centro del heroe
-    float tam; //lado del cubo
+    Vector3 pos;
+    float tam; //lado del cubo de colision
     float velocidad; //unidades por segundo
-    int vida_medios; //vida en medios (10 = 5 corazones llenos)
+    int vida_medios; //10 = 5 corazones
+    AnimCaballero anim; //giro y animacion del caballero
 } Heroe;
+
+//De que esta hecha una pared
+typedef enum TipoPared
+{
+    PARED_PIEDRA,
+    PARED_MADERA
+} TipoPared;
 
 typedef struct Pared
 {
-    Vector3 centro; //centro de la caja
-    Vector3 tam; //ancho (x), alto (y), largo (z)
-    Color color;
+    Vector3 centro;
+    Vector3 tam; //ancho, alto, largo
+    Color color; //tinte de la textura (WHITE = normal)
+    TipoPared tipo;
 } Pared;
 
-//Una nota de la partitura: en que beat cae y donde aparece en la pantalla.
-//Se guarda en beats y no en segundos para que la partitura no dependa de la velocidad de la cancion
+//Una nota: en que beat cae y donde aparece
 typedef struct NotaPartitura
 {
-    float beat; //en que beat de la cancion hay que picarla 
-    Vector2 pos; //centro del circulo (dentro del area de ritmo)
+    float beat;
+    Vector2 pos;
 } NotaPartitura;
 
-//La partitura completa de un nivel 
+//La partitura de un nivel: sus notas y su cancion
 typedef struct Partitura
 {
-    const NotaPartitura *notas; //el arreglo con todas las notas, ordenadas por beat
-    int num_notas; //cuantas notas tiene el arreglo
-    float bpm; //beats por minuto de la cancion
-    float desfase; //segundo de la cancion en el que cae el beat 0 (casi todas las canciones tardan un poco en empezar)
-    const char *archivo_musica; //ruta de la cancion (desde la carpeta del proyecto)
+    const NotaPartitura *notas;
+    int num_notas;
+    float bpm; //beats por minuto
+    float desfase; //segundo donde cae el beat 0
+    const char *archivo_musica;
 } Partitura;
 
-//Cada enemigo ataca distinto (se guarda en el enemigo y lo usa el combate)
+//El ataque de cada enemigo
 typedef enum TipoAtaque
 {
-    ATAQUE_LANZA, //Guardia novato: una lanza lenta que se ve venir
-    ATAQUE_BALLESTA, //Guardia: dos flechas rapidas, una tras otra
-    ATAQUE_ORBE //Brujo: un orbe que zigzaguea, despues de cargarlo un momento
+    ATAQUE_LANZA,
+    ATAQUE_BALLESTA,
+    ATAQUE_ORBE
 } TipoAtaque;
 
-//Un ataque del enemigo que baja hacia el heroe. Cuando choca con su cara le quita vida
+//Un ataque del enemigo que baja hacia el heroe
 typedef struct Ataque
 {
     TipoAtaque tipo;
-    Vector2 inicio; //desde donde salio
-    Vector2 pos; //donde va ahorita
+    Vector2 inicio;
+    Vector2 pos;
     float velocidad; //pixeles por segundo
-    float t; //segundos que lleva volando
-    float espera; //segundos antes de salir (la segunda flecha y la carga del orbe esperan)
-    int dano_medios; //cuanta vida le quita al heroe al chocar
-    int activo; //1 = esta en uso, 0 = esta casilla del arreglo esta libre
+    float t; //segundos desde que salio
+    float espera; //segundos antes de salir
+    int dano_medios;
+    int activo; //0 = casilla libre
 } Ataque;
 
-//Un enemigo en el mapa. Cuando el heroe lo toca empieza el combate
+//Un enemigo del mapa
 typedef struct Enemigo
 {
-    const char *nombre; //lo que se muestra en el combate
-    Vector3 pos; //posicion del centro en el mapa
-    float tam; //lado del cubo (por ahora los enemigos tambien son cubos)
+    const char *nombre;
+    Vector3 pos;
+    float tam;
     Color color;
-    int vivo; //1 = sigue en el mapa, 0 = ya lo vencimos y desaparece
-    const Partitura *partitura; //las notas que salen al pelear contra el (cada nivel tiene la suya)
-    TipoAtaque tipo_ataque; //como ataca cuando fallas
+    int vivo; //0 = ya lo vencimos
+    const Partitura *partitura;
+    TipoAtaque tipo_ataque;
     int es_tutorial; //1 = antes de pelear se muestra el tutorial
 } Enemigo;
 
-//Una pantalla del tutorial: un titulo y dos renglones de explicacion.
-//La animacion de cada pantalla se dibuja aparte (ver dibujar_demo_tutorial)
+//Una pantalla del tutorial
 typedef struct PantallaTutorial
 {
     const char *titulo;
@@ -117,18 +134,11 @@ typedef struct PantallaTutorial
 } PantallaTutorial;
 
 
-//Partituras de los niveles
-//El area de ritmo va de x = 420 a 1240 y de y = 40 a 680. Como el anillo mide hasta 3 radios (135 px),
-//las notas van entre x = 555..1105 y y = 175..545 para que nunca se salgan
-
-//Tutorial: cancion de 100 BPM que dura 72 beats (43.2 segundos).
-//Los primeros 8 beats son de preparacion y luego hay una nota cada 2 beats (1.2 segundos), muy facil.
-//En la cancion suena una campanita justo en cada beat donde hay nota
+//Partituras
+//Tutorial: 8 beats de preparacion y una nota cada 2 beats
 static const NotaPartitura NOTAS_TUTORIAL[] =
 {
-    //Primero en el centro y a los lados, para aprender
     {8.0f, {830, 360}}, {10.0f, {680, 360}}, {12.0f, {830, 360}}, {14.0f, {980, 360}},
-    //Luego dan dos vueltas lentas en circulo
     {16.0f, {830, 210}}, {18.0f, {945, 230}}, {20.0f, {1029, 285}}, {22.0f, {1060, 360}},
     {24.0f, {1029, 435}}, {26.0f, {945, 490}}, {28.0f, {830, 510}}, {30.0f, {715, 490}},
     {32.0f, {631, 435}}, {34.0f, {600, 360}}, {36.0f, {631, 285}}, {38.0f, {715, 230}},
@@ -137,73 +147,64 @@ static const NotaPartitura NOTAS_TUTORIAL[] =
     {56.0f, {631, 435}}, {58.0f, {600, 360}}, {60.0f, {631, 285}}, {62.0f, {715, 230}}
 };
 
-//sizeof(arreglo) / sizeof(un elemento) = cuantos elementos tiene (asi no hay que contarlos a mano)
 static const Partitura PARTITURA_TUTORIAL =
 {
     NOTAS_TUTORIAL,
     sizeof(NOTAS_TUTORIAL) / sizeof(NOTAS_TUTORIAL[0]),
-    100.0f, //BPM de la cancion
-    0.0f, //en esta cancion el beat 0 cae justo en el segundo 0
+    100.0f, //bpm
+    0.0f, //desfase
     "assets/musica/tutorial.ogg"
 };
 
 
-//Variables globales del juego
-//Antes estaban dentro del main, pero ahora varias funciones (actualizar y dibujar) las necesitan,
-//por eso van aqui arriba. El "static" hace que solo este archivo las pueda ver
+//Variables globales
+static PilaEstados pila; //en que estado esta el juego
 
-//La pila que guarda en que estado esta el juego
-static PilaEstados pila;
-
-//La camara y el heroe
+//Camara y heroe
 static Camera3D camara;
 static Heroe heroe;
 
-//Paredes del escenario de prueba
-static Pared paredes[NUM_PAREDES] = 
+//Paredes del mapa (para agregar una: nueva linea y subir NUM_PAREDES)
+static Pared paredes[NUM_PAREDES] =
 {
-    {{-4.0f, 1.0f, -3.0f}, {6.0f, 2.0f, 1.0f}, GRAY},
-    {{5.0f, 1.0f,  2.0f}, {1.0f, 2.0f, 6.0f}, GRAY},
-    {{3.0f, 1.0f, -6.0f}, {1.0f, 2.0f, 4.0f}, GRAY},
-    {{-2.0f, 0.5f,  4.0f}, {2.0f, 1.0f, 2.0f}, BROWN}, //una caja
+    {{-4.0f, 1.0f, -3.0f}, {6.0f, 2.0f, 1.0f}, WHITE, PARED_PIEDRA},
+    {{5.0f, 1.0f,  2.0f}, {1.0f, 2.0f, 6.0f}, WHITE, PARED_PIEDRA},
+    {{3.0f, 1.0f, -6.0f}, {1.0f, 2.0f, 4.0f}, WHITE, PARED_PIEDRA},
+    {{-2.0f, 0.5f,  4.0f}, {2.0f, 1.0f, 2.0f}, WHITE, PARED_MADERA}, //caja
+    {{-8.0f, 0.65f, 3.5f}, {0.2f, 1.3f, 0.2f}, WHITE, PARED_MADERA}, //palo de la antorcha
 };
 
-//La direcciones de la camara sobre el piso. Como la camara esta en diagonal,
-//"arriba en la pantalla" es el vector (-1, 0, -1) del mundo (normalizado)
+//Direcciones de la camara isometrica sobre el piso
 static const Vector3 ADELANTE = {-0.7071f, 0.0f, -0.7071f};
 static const Vector3 DERECHA  = {0.7071f, 0.0f, -0.7071f};
 
-//La distancia fija de la camara al heroe (para seguirlo)
-static const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f};
+static const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f}; //distancia fija de la camara al heroe
 
-//Enemigo de prueba 
+//Enemigos
 static Enemigo enemigo_prueba;
 
-//Variables del combate
-static Enemigo *enemigo_actual = NULL; //apunta al enemigo contra el que estamos peleando
+static Enemigo *enemigo_actual = NULL; //contra quien estamos peleando
 
-//La cancion del combate. Music es un "stream" (raylib no carga toda la cancion a memoria,
-//la va leyendo del archivo poco a poco mientras suena)
+//Combate: cancion, tiempo y notas
 static Music musica_combate;
-static int musica_cargada = 0; //1 si la cancion se pudo abrir
-static int musica_pausada = 0; //1 si la pausamos con P (para reanudarla al volver)
+static int musica_cargada = 0;
+static int musica_pausada = 0;
 
-//Variables del combate de ritmo
-static float tiempo_combate = 0.0f; //segundos que lleva el combate (en la pausa no avanza)
-static int nota_actual = 0; //la proxima nota que toca picar 
+static float tiempo_combate = 0.0f;
+static int nota_actual = 0;
 
-//Cuantas notas van de cada tipo (tambien nos van a servir para exportar la partida a la base de datos)
+//Cuantas notas de cada tipo
 static int perfectos = 0;
 static int buenos = 0;
 static int fallos = 0;
 
-//El ultimo juicio, para dibujar el texto encima de la nota que se califico
-static const char *juicio_texto = NULL; //"PERFECTO", "BIEN" o "FALLO" (NULL = no hay nada que mostrar)
+//Ultimo juicio (texto encima de la nota)
+static const char *juicio_texto = NULL;
 static Color juicio_color;
 static Vector2 juicio_pos;
-static float juicio_inicio = 0.0f; //en que segundo del combate se califico
+static float juicio_inicio = 0.0f;
 
-//Pantallas del tutorial, en el orden en que se muestran (la fuente de raylib no tiene acentos)
+//Tutorial
 #define NUM_PANTALLAS_TUTORIAL 5
 static const PantallaTutorial PANTALLAS_TUTORIAL[NUM_PANTALLAS_TUTORIAL] =
 {
@@ -214,55 +215,102 @@ static const PantallaTutorial PANTALLAS_TUTORIAL[NUM_PANTALLAS_TUTORIAL] =
     {"Listo?", "La cancion del tutorial es lenta y suena una campanita", "justo cuando hay que picar. Suerte!"}
 };
 
-//Variables del tutorial
-static int pantalla_tutorial = 0; //en que pantalla vamos (0 a 4)
-static float tiempo_tutorial = 0.0f; //segundos en la pantalla actual (para las animaciones)
-static Enemigo *enemigo_tutorial = NULL; //contra quien peleamos al terminar el tutorial
-static int tutorial_visto = 0; //1 = ya se mostro en esta partida y no se repite
+static int pantalla_tutorial = 0;
+static float tiempo_tutorial = 0.0f;
+static Enemigo *enemigo_tutorial = NULL;
+static int tutorial_visto = 0;
 
-//Variables de la pantalla de resultado (victoria o derrota)
-static int resultado_gano = 0; //1 = victoria, 0 = derrota
-static int resultado_con_puntos = 0; //1 = venimos de un combate y hay puntos que mostrar
-static const char *resultado_enemigo = NULL; //nombre del enemigo del combate
-static float tiempo_resultado = 0.0f; //segundos desde que aparecio la pantalla (para las animaciones)
+//Pantalla de resultado
+static int resultado_gano = 0;
+static int resultado_con_puntos = 0;
+static const char *resultado_enemigo = NULL;
+static float tiempo_resultado = 0.0f;
 
-//Los marcos de los retratos y el centro y radio de cada cara (los usan los ataques para chocar)
+//Retratos del combate y sus caras (para las colisiones)
 static const Rectangle MARCO_ENEMIGO = {40, 40, 320, 300};
 static const Rectangle MARCO_HEROE = {90, 430, 220, 190};
-static const Vector2 CARA_ENEMIGO = {200, 180}; //centro del marco, 10 px mas arriba (igual que en dibujar_retrato)
-static const float RADIO_CARA_ENEMIGO = 96.0f; //0.32 * alto del marco
+static const Vector2 CARA_ENEMIGO = {200, 180};
+static const float RADIO_CARA_ENEMIGO = 96.0f;
 static const Vector2 CARA_HEROE = {200, 515};
 static const float RADIO_CARA_HEROE = 60.0f;
 
-//Los ataques del enemigo que estan volando. Es un arreglo fijo: cada ataque nuevo usa una casilla
-//libre y al chocar la libera (asi no hacemos malloc y free varias veces por segundo)
+//Ataques del enemigo (arreglo fijo, cada uno usa una casilla libre)
 static Ataque ataques[MAX_ATAQUES];
 
-//El espadazo del heroe (solo puede haber uno a la vez, asi que basta con su tiempo)
-static float tiempo_tajo = -1.0f; //segundos desde que empezo; negativo = no hay tajo
-static int tajo_pego = 0; //1 = la espada ya toco al enemigo en este tajo (para no pegar dos veces)
-static float marca_corte = 0.0f; //segundos que le quedan a la marca del corte sobre la cara del enemigo
+//Espadazo del heroe
+static float tiempo_tajo = -1.0f; //-1 = no hay espadazo
+static int tajo_pego = 0;
+static float marca_corte = 0.0f;
 
-//La mascara del heroe: es la cara del villano (el grafo de rostro.c) y reacciona en el combate
+//Mascara del heroe (grafo de rostro.c)
 static Rostro mascara_heroe;
-static float tiempo_expresion = 0.0f; //segundos que le quedan a la expresion antes de volver a seria
+static float tiempo_expresion = 0.0f;
 
-static float sacudida_enemigo = 0.0f; //segundos que le quedan temblando al retrato del enemigo
+//Sacudida de los retratos al recibir golpe
+static float sacudida_enemigo = 0.0f;
 static float sacudida_heroe = 0.0f;
 
-//El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
+//Area donde aparecen los circulos
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
-//Variables del menu principal
+//Menu principal
 #define NUM_OPCIONES 3
-static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Salir"}; //el texto de cada boton
-static int opcion_menu = 0; //la opcion que esta seleccionada ahorita (0, 1 o 2)
-static int salir = 0; //se pone en 1 cuando eligen "Salir" y eso termina el ciclo principal
+static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Salir"};
+static int opcion_menu = 0;
+static int salir = 0; //1 = termina el ciclo principal
 
 
-//Colisiones del heroe con las paredes
+//Texturas del mapa (procedurales)
+#define TEX_MAPA 64
 
-//Caja de colision alineada a los ejes (AABB): esquina minima y maxima
+static Texture2D tex_piedra;
+static Texture2D tex_madera;
+static Texture2D tex_pasto;
+
+//Ladrillos con mezcla oscura, cada fila corrida medio ladrillo
+static Color pixel_piedra(int i, int j)
+{
+    int fila = i / 16;
+    int x = (j + (fila % 2) * 16) % 32;
+    if (i % 16 < 2 || x < 2) return (Color){60, 58, 55, 255};
+    float k = 0.8f + 0.25f * ruido(i, j) + 0.15f * ruido(fila, (j + (fila % 2) * 16) / 32);
+    return multiplicar_color((Color){150, 145, 135, 255}, k);
+}
+
+//Tablas de madera con vetas
+static Color pixel_madera(int i, int j)
+{
+    if (j % 16 == 0) return (Color){60, 38, 20, 255};
+    float veta = 0.85f + 0.15f * sinf(i * 0.4f + sinf(j * 0.7f) * 2.0f);
+    return multiplicar_color((Color){150, 100, 55, 255}, veta * (0.9f + 0.15f * ruido(i, j)));
+}
+
+//Pasto con puntitos claros
+static Color pixel_pasto(int i, int j)
+{
+    float r = ruido(i, j);
+    float k = 0.85f + 0.2f * r;
+    if (r > 0.93f) k = 1.3f;
+    return multiplicar_color((Color){75, 125, 60, 255}, k);
+}
+
+static void cargar_texturas_mapa(void)
+{
+    tex_piedra = generar_textura(TEX_MAPA, pixel_piedra);
+    tex_madera = generar_textura(TEX_MAPA, pixel_madera);
+    tex_pasto = generar_textura(TEX_MAPA, pixel_pasto);
+}
+
+static void descargar_texturas_mapa(void)
+{
+    UnloadTexture(tex_piedra);
+    UnloadTexture(tex_madera);
+    UnloadTexture(tex_pasto);
+}
+
+
+//Colisiones
+//Caja AABB a partir del centro y el tamaño
 BoundingBox caja_de(Vector3 centro, Vector3 tam)
 {
     BoundingBox caja;
@@ -271,8 +319,7 @@ BoundingBox caja_de(Vector3 centro, Vector3 tam)
     return caja;
 }
 
-//Devuelve 1 si el heroe, puesto en 'pos', choca con alguna pared
-//(ya no recibe las paredes como parametro porque ahora son globales)
+//1 si el heroe en pos choca con alguna pared
 int choca_con_paredes(Vector3 pos, float tam)
 {
     BoundingBox caja_heroe = caja_de(pos, (Vector3){tam, tam, tam});
@@ -290,14 +337,13 @@ int choca_con_paredes(Vector3 pos, float tam)
 
 
 //Empezar y terminar un combate
-
-//Si habia una cancion cargada la detiene y libera su memoria
+//Detiene la cancion y libera su memoria
 void detener_musica(void)
 {
     if (musica_cargada)
     {
         StopMusicStream(musica_combate);
-        UnloadMusicStream(musica_combate); //cerramos el archivo (como un free)
+        UnloadMusicStream(musica_combate);
         musica_cargada = 0;
     }
 }
@@ -305,35 +351,33 @@ void detener_musica(void)
 //Carga la cancion y la pone desde el inicio
 void empezar_musica(const char *archivo)
 {
-    detener_musica(); //por si quedo otra cargada (por ejemplo si saliste al menu desde la pausa)
+    detener_musica();
 
     musica_combate = LoadMusicStream(archivo);
-    //Si no encontro el archivo (o la compu no tiene bocinas) esto da falso
     musica_cargada = IsAudioDeviceReady() && IsMusicValid(musica_combate);
     musica_pausada = 0;
 
     if (musica_cargada)
     {
-        musica_combate.looping = false; //que suene una sola vez: cuando termina, termina el combate
+        musica_combate.looping = false;
         PlayMusicStream(musica_combate);
     }
 }
 
-//Se llama cuando el heroe toca al enemigo del tutorial: primero se explica y luego se pelea
+//Antes del primer combate se muestra el tutorial
 void iniciar_tutorial(Enemigo *enemigo)
 {
-    enemigo_tutorial = enemigo; //lo guardamos para empezar el combate contra el al terminar
+    enemigo_tutorial = enemigo;
     pantalla_tutorial = 0;
     tiempo_tutorial = 0.0f;
     pila_push(&pila, ESTADO_TUTORIAL);
 }
 
-//Se llama cuando el heroe toca a un enemigo: guarda contra quien peleamos y mete el COMBATE en la pila
+//Reinicia todo el combate y mete COMBATE a la pila
 void iniciar_combate(Enemigo *enemigo)
 {
-    enemigo_actual = enemigo; //guardamos la direccion del enemigo para poder "matarlo" al ganar
+    enemigo_actual = enemigo;
 
-    //El ritmo empieza desde cero: reloj en 0, la primera nota de la partitura y la cancion desde el inicio
     tiempo_combate = 0.0f;
     nota_actual = 0;
     perfectos = 0;
@@ -341,10 +385,8 @@ void iniciar_combate(Enemigo *enemigo)
     fallos = 0;
     juicio_texto = NULL;
 
-    //Ningun ataque volando y nadie temblando
     for (int i = 0; i < MAX_ATAQUES; i++) ataques[i].activo = 0;
 
-    //La mascara empieza seria, y la dibujamos una vez para que el primer cuadro no salga vacio
     rostro_poner_expresion(&mascara_heroe, EXPRESION_SERIA);
     tiempo_expresion = 0.0f;
     rostro_dibujar_en_lienzo(&mascara_heroe, 0.0f);
@@ -357,8 +399,7 @@ void iniciar_combate(Enemigo *enemigo)
     pila_push(&pila, ESTADO_COMBATE);
 }
 
-//Mete la pantalla de resultado encima de lo que haya en la pila.
-//Al cerrarla se hace pop y aparece lo de abajo: el mapa si ganamos, el menu si perdimos
+//Mete la pantalla de resultado encima de la pila
 void mostrar_resultado(int gano, int con_puntos)
 {
     resultado_gano = gano;
@@ -367,43 +408,40 @@ void mostrar_resultado(int gano, int con_puntos)
     pila_push(&pila, ESTADO_RESULTADO);
 }
 
-//Ganamos (la cancion termino y seguimos vivos): el enemigo desaparece del mapa,
-//quitamos el COMBATE y encima de la exploracion mostramos la VICTORIA
+//Termino la cancion y el heroe sigue vivo: el enemigo desaparece
 void ganar_combate(void)
 {
     detener_musica();
-    enemigo_actual->vivo = 0; //como es un puntero, esto cambia al enemigo original del mapa
-    resultado_enemigo = enemigo_actual->nombre; //lo guardamos antes de soltar el puntero
+    enemigo_actual->vivo = 0;
+    resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
-    pila_pop(&pila); //sale COMBATE
-    mostrar_resultado(1, 1); //entra RESULTADO encima de EXPLORACION
+    pila_pop(&pila);
+    mostrar_resultado(1, 1);
 }
 
-//Perdimos: vaciamos la pila, dejamos el MENU y encima la DERROTA
+//Se acabo la vida: regresa al menu
 void perder_combate(void)
 {
     detener_musica();
     resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
+    //Liberar todo
     pila_vaciar(&pila);
     pila_push(&pila, ESTADO_MENU);
-    mostrar_resultado(0, 1); //entra RESULTADO encima del MENU
+    mostrar_resultado(0, 1);
 }
 
 
 //Estado: EXPLORACION
-
-//Pone al heroe y a la camara en su posicion inicial
-//(la usaremos cada vez que se empiece una partida nueva)
+//Pone al heroe, al enemigo y a la camara en su lugar inicial
 void reiniciar_mundo(void)
 {
-    //El heroe (que por ahora es un cubo rojo) empieza en el centro del mapa, con un tamaño de 1 y velocidad de 5 unidades por segundo.
     heroe.pos = (Vector3){ 0.0f, 0.5f, 0.0f };
     heroe.tam = 1.0f;
     heroe.velocidad = 5.0f;
-    heroe.vida_medios = VIDA_MAX_MEDIOS; //empieza con los 5 corazones llenos
+    heroe.vida_medios = VIDA_MAX_MEDIOS;
+    caballero_reiniciar(&heroe.anim);
 
-    //El primer enemigo es el del tutorial: su cancion es lenta y facil
     enemigo_prueba.nombre = "Guardia novato";
     enemigo_prueba.pos = (Vector3){-6.0f, 0.6f, 6.0f};
     enemigo_prueba.tam = 1.2f;
@@ -411,32 +449,29 @@ void reiniciar_mundo(void)
     enemigo_prueba.vivo = 1;
     enemigo_prueba.partitura = &PARTITURA_TUTORIAL;
     enemigo_prueba.es_tutorial = 1;
-    enemigo_prueba.tipo_ataque = ATAQUE_LANZA; //el del tutorial ataca lento
-    tutorial_visto = 0; //en cada partida nueva se vuelve a mostrar (se puede saltar con S)
+    enemigo_prueba.tipo_ataque = ATAQUE_LANZA;
+    tutorial_visto = 0;
 
-    //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
-    camara.position = DISTANCIA_CAMARA; //la posición de la camara en el mundo
-    camara.target = (Vector3){ 0.0f, 0.0f, 0.0f }; //a donde mira
-    camara.up = (Vector3){ 0.0f, 1.0f, 0.0f }; //que direccion es "arriba"
-    camara.fovy = 14.0f; //en ortografica: cuantas unidades del mundo se ven de alto
-    camara.projection = CAMERA_ORTHOGRAPHIC; //la proyeccion ortografica (sin perspectiva)
+    camara.position = DISTANCIA_CAMARA;
+    camara.target = (Vector3){ 0.0f, 0.0f, 0.0f };
+    camara.up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    camara.fovy = 14.0f;
+    camara.projection = CAMERA_ORTHOGRAPHIC;
 }
 
-//Todo lo que se mueve en la exploracion (antes estaba en la parte "1.ACTUALIZAR" del ciclo)
+//Movimiento del heroe, colisiones y camara
 void actualizar_exploracion(float dt)
 {
-    //TEMPORAL para probar el HUD: K quita media vida y L cura media vida.
-    //Despues el dano lo haran los combates y las trampas, y estas teclas se quitan.
+    //Teclas de prueba: K quita y L da medio corazon
     if (IsKeyPressed(KEY_K))
     {
         heroe.vida_medios--;
     }
-    if (IsKeyPressed(KEY_L) && heroe.vida_medios < VIDA_MAX_MEDIOS) //no puede pasar del maximo
+    if (IsKeyPressed(KEY_L) && heroe.vida_medios < VIDA_MAX_MEDIOS)
     {
         heroe.vida_medios++;
     }
 
-    //Si se queda sin vida: vaciamos la pila, dejamos el MENU y encima la DERROTA (sin puntos, no fue combate)
     if (heroe.vida_medios <= 0)
     {
         pila_vaciar(&pila);
@@ -445,27 +480,23 @@ void actualizar_exploracion(float dt)
         return;
     }
 
-    //P: pausar. Metemos PAUSA encima de EXPLORACION en la pila.
-    //El return hace que ya no se mueva nada en este cuadro.
     if (IsKeyPressed(KEY_P))
     {
         pila_push(&pila, ESTADO_PAUSA);
         return;
     }
 
-    //Esta parte es para leer el teclado y mover al heroe
-    float en_x = 0.0f; //-1 izquierda,+1 derecha
-    float en_y = 0.0f; //-1 abajo,+1 arriba
+    //Teclado a direccion del mundo (la camara esta en diagonal)
+    float en_x = 0.0f;
+    float en_y = 0.0f;
     if (IsKeyDown(KEY_D)) en_x += 1.0f;
     if (IsKeyDown(KEY_A)) en_x -= 1.0f;
     if (IsKeyDown(KEY_W)) en_y += 1.0f;
     if (IsKeyDown(KEY_S)) en_y -= 1.0f;
 
-    //Esto convierte la direccion de la pantalla a direccion del mundo ya que la camara esta en diagonal
     float mov_x = DERECHA.x * en_x + ADELANTE.x * en_y;
     float mov_z = DERECHA.z * en_x + ADELANTE.z * en_y;
 
-    //Normalizamos para que la velocidad sea la misma en diagonal y en horizontal/vertical
     float largo = sqrtf(mov_x * mov_x + mov_z * mov_z);
     if (largo > 0.0f)
     {
@@ -473,52 +504,61 @@ void actualizar_exploracion(float dt)
         mov_z /= largo;
     }
 
-    //Movemos un eje a la vez para que, si choca en un eje, todavia pueda deslizarse por la pared en el otro
+    //La antorcha parpadea
+    float t_fuego = (float)GetTime();
+    float parpadeo = 0.85f + 0.15f * sinf(t_fuego * 13.0f) * sinf(t_fuego * 7.3f);
+    luz_poner_antorcha(ANTORCHA_POS, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD * parpadeo, ANTORCHA_ALCANCE);
+
+    //Animacion del caballero y mascara seria en el mapa
+    caballero_animar(&heroe.anim, mov_x, mov_z, dt);
+
+    if (mascara_heroe.expresion != EXPRESION_SERIA) rostro_poner_expresion(&mascara_heroe, EXPRESION_SERIA);
+    rostro_actualizar(&mascara_heroe, dt);
+
+    //Un eje a la vez para poder deslizarse por las paredes
     Vector3 nueva = heroe.pos;
 
     nueva.x += mov_x * heroe.velocidad * dt;
     if (choca_con_paredes(nueva, heroe.tam))
     {
-        nueva.x = heroe.pos.x; //si choca en x, entonces regresa a donde estaba en X
+        nueva.x = heroe.pos.x;
     }
 
     nueva.z += mov_z * heroe.velocidad * dt;
     if (choca_con_paredes(nueva, heroe.tam))
     {
-        nueva.z = heroe.pos.z; //si choca ahora en z, entonces regresa a donde estaba en Z
+        nueva.z = heroe.pos.z;
     }
 
     heroe.pos = nueva;
 
-    //Ahora limitamos al heroe a que no se salga del mapa
+    //No salir del mapa
     float limite = TAM_MAPA / 2 - heroe.tam / 2;
     if (heroe.pos.x >  limite) heroe.pos.x =  limite;
     if (heroe.pos.x < -limite) heroe.pos.x = -limite;
     if (heroe.pos.z >  limite) heroe.pos.z =  limite;
     if (heroe.pos.z < -limite) heroe.pos.z = -limite;
 
-    //Si el heroe toca al enemigo (y sigue vivo), empieza el combate.
-    //Es la misma colision AABB de las paredes, pero en vez de detener al heroe, cambia de estado.
+    //Tocar al enemigo empieza el combate (o el tutorial)
     if (enemigo_prueba.vivo)
     {
         BoundingBox caja_heroe = caja_de(heroe.pos, (Vector3){heroe.tam, heroe.tam, heroe.tam});
         BoundingBox caja_enemigo = caja_de(enemigo_prueba.pos, (Vector3){enemigo_prueba.tam, enemigo_prueba.tam, enemigo_prueba.tam});
         if (CheckCollisionBoxes(caja_heroe, caja_enemigo))
         {
-            //Si es el enemigo del tutorial y todavia no lo vemos, primero va el tutorial
             if (enemigo_prueba.es_tutorial && !tutorial_visto)
             {
                 iniciar_tutorial(&enemigo_prueba);
             }
             else
             {
-                iniciar_combate(&enemigo_prueba); //el & manda la direccion del enemigo, no una copia
+                iniciar_combate(&enemigo_prueba);
             }
             return;
         }
     }
 
-    //Suavizamos el movimiento de la camara para que siga al heroe, pero con un poco de retraso.
+    //La camara sigue al heroe con retraso (lerp)
     float t = 5.0f * dt;
     if (t > 1.0f) t = 1.0f;
     camara.target.x += (heroe.pos.x - camara.target.x) * t;
@@ -528,199 +568,192 @@ void actualizar_exploracion(float dt)
     camara.position.z = camara.target.z + DISTANCIA_CAMARA.z;
 }
 
-//Todo lo que se dibuja en la exploracion (antes estaba en la parte "DIBUJAR" del ciclo)
-//HUD (los indicadores que se dibujan encima del juego)
 
-//Dibuja un corazon con dos circulos (la parte de arriba) y un triangulo (la punta).
-//(x, y) es la esquina superior izquierda del corazon y 'tam' es su ancho.
+//La flama de la antorcha (sin luz porque ella es la luz)
+void dibujar_antorcha(void)
+{
+    float t = (float)GetTime();
+    float tam = 1.0f + 0.12f * sinf(t * 11.0f);
+    Vector3 p = ANTORCHA_POS;
+    DrawSphere((Vector3){p.x, p.y + 0.05f, p.z}, 0.16f * tam, (Color){255, 120, 30, 255});
+    DrawSphere((Vector3){p.x, p.y + 0.12f, p.z}, 0.09f * tam, (Color){255, 220, 90, 255});
+}
+
+
+//HUD
+//Corazon con dos circulos y un triangulo
 void dibujar_corazon(float x, float y, float tam, Color color)
 {
-    float r = tam / 4.0f; //radio de cada circulo (los 2 circulos juntos miden todo el ancho)
+    float r = tam / 4.0f;
 
-    DrawCircle((int)(x + r), (int)(y + r), r, color); //circulo izquierdo
-    DrawCircle((int)(x + 3 * r), (int)(y + r), r, color); //circulo derecho
+    DrawCircle((int)(x + r), (int)(y + r), r, color);
+    DrawCircle((int)(x + 3 * r), (int)(y + r), r, color);
 
-    //La punta: los vertices van en sentido antihorario porque raylib lo pide asi
-    //(izquierda, punta de abajo, derecha)
     DrawTriangle((Vector2){x, y + r * 1.3f}, (Vector2){x + tam / 2, y + tam}, (Vector2){x + tam, y + r * 1.3f}, color);
 }
 
-//(x0, y0) es donde empieza el primer corazon. Lo recibimos como parametro porque
-//en la exploracion van arriba a la izquierda y en el combate van debajo de la cara del heroe
-//Dibuja UN corazon de la vida: 2 medios o mas = lleno, 1 = medio, 0 o menos = vacio.
-//Antes esto estaba dentro del for de dibujar_hud, pero el tutorial necesita dibujar corazones sueltos
+//Un corazon lleno, a la mitad o vacio
 void dibujar_corazon_vida(float x, float y, float tam, int medios_de_este)
 {
     const Color ROJO = {220, 40, 50, 255};
     const Color VACIO = {70, 70, 80, 255};
 
-    dibujar_corazon(x, y, tam, VACIO); //primero siempre el corazon vacio (gris)
+    dibujar_corazon(x, y, tam, VACIO);
 
     if (medios_de_este >= 2)
     {
-        dibujar_corazon(x, y, tam, ROJO); //corazon lleno encima del gris
+        dibujar_corazon(x, y, tam, ROJO);
     }
     else if (medios_de_este == 1)
     {
-        //Medio corazon: BeginScissorMode solo deja dibujar dentro de un rectangulo,
-        //asi que dibujamos el corazon rojo completo pero solo se ve su mitad izquierda
         BeginScissorMode((int)x, (int)y, (int)(tam / 2), (int)tam);
             dibujar_corazon(x, y, tam, ROJO);
         EndScissorMode();
     }
 }
 
-//Dibuja los 5 corazones con 'medios' de vida. Recibe los medios (y no usa heroe.vida_medios)
-//porque el tutorial tambien dibuja corazones con una vida de ejemplo
+//Los 5 corazones
 void dibujar_vidas(float x0, float y0, int medios)
 {
-    const float tam = 36.0f; //ancho de cada corazon
+    const float tam = 36.0f;
 
-    //Un corazon por cada 2 medios (10 medios = 5 corazones)
     for (int i = 0; i < VIDA_MAX_MEDIOS / 2; i++)
     {
-        float x = x0 + i * (tam + 8); //cada corazon 8 pixeles despues del anterior
-        dibujar_corazon_vida(x, y0, tam, medios - i * 2); //los medios que le tocan a este corazon
+        float x = x0 + i * (tam + 8);
+        dibujar_corazon_vida(x, y0, tam, medios - i * 2);
     }
 }
 
-//El HUD dibuja los corazones con la vida real del heroe
+//Los corazones con la vida del heroe
 void dibujar_hud(float x0, float y0)
 {
     dibujar_vidas(x0, y0, heroe.vida_medios);
 }
 
+//Dibuja el mapa: piso, paredes, antorcha, heroe y enemigo
 void dibujar_exploracion(void)
 {
-    //Todo lo 3D va entre BeginMode3D y EndMode3D.
-    //BeginMode3D activa la proyeccion de la camara y el z-buffer
     BeginMode3D(camara);
 
-        //Dibujamos el piso (un poco abajo de 0 para que no se pelee con la rejilla)
-        DrawPlane((Vector3){0.0f, -0.01f, 0.0f}, (Vector2){ TAM_MAPA, TAM_MAPA }, (Color){70, 110, 60, 255});
-        DrawGrid((int)TAM_MAPA, 1.0f);
+        luz_caja((Vector3){0.0f, -0.05f, 0.0f}, (Vector3){TAM_MAPA, 0.1f, TAM_MAPA}, tex_pasto, WHITE, MAT_PASTO);
 
-        //Ahora las paredes
         for (int i = 0; i < NUM_PAREDES; i++)
         {
-            DrawCube(paredes[i].centro, paredes[i].tam.x, paredes[i].tam.y, paredes[i].tam.z, paredes[i].color);
-            DrawCubeWires(paredes[i].centro, paredes[i].tam.x, paredes[i].tam.y, paredes[i].tam.z, DARKGRAY);
+            if (paredes[i].tipo == PARED_MADERA)
+            {
+                luz_caja(paredes[i].centro, paredes[i].tam, tex_madera, paredes[i].color, MAT_CUERO);
+            }
+            else
+            {
+                luz_caja(paredes[i].centro, paredes[i].tam, tex_piedra, paredes[i].color, MAT_PIEDRA);
+            }
         }
 
-        //Dibujamos al heroe (por ahora un cubo rojo)
-        DrawCube(heroe.pos, heroe.tam, heroe.tam, heroe.tam, (Color){ 200, 60, 60, 255 });
-        DrawCubeWires(heroe.pos, heroe.tam, heroe.tam, heroe.tam, MAROON);
+        dibujar_antorcha();
 
-        //Dibujamos al enemigo solo si sigue vivo (al vencerlo desaparece)
+        caballero_dibujar(&heroe.anim, (Vector3){heroe.pos.x, 0.0f, heroe.pos.z}, &mascara_heroe);
+
         if (enemigo_prueba.vivo)
         {
             float t = enemigo_prueba.tam;
-            DrawCube(enemigo_prueba.pos, t, t, t, enemigo_prueba.color);
-            DrawCubeWires(enemigo_prueba.pos, t, t, t, DARKBLUE);
+            luz_caja(enemigo_prueba.pos, (Vector3){t, t, t}, (Texture2D){0}, enemigo_prueba.color, MAT_ACERO);
         }
 
     EndMode3D();
 
-    // Texto 2D encima de la escena
     DrawText("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
-    dibujar_hud(20.0f, 45.0f); //los corazones van al final para que queden encima de todo
+    dibujar_hud(20.0f, 45.0f);
 }
 
 
 //Estado: COMBATE
-//Los circulos salen siguiendo la partitura y hay que picarlos cuando el anillo toca el circulo.
-//Perfecto no quita vida, bien quita medio corazon y fallo quita uno completo.
-//El enemigo no tiene vida: se gana sobreviviendo hasta que se acaba la cancion
-
-//Cuantas notas tiene la partitura del enemigo actual
+//Cuantas notas tiene la partitura del enemigo
 int total_notas(void)
 {
     return enemigo_actual->partitura->num_notas;
 }
 
-//La nota n de la partitura
+//La nota n
 const NotaPartitura *nota_de(int n)
 {
     return &enemigo_actual->partitura->notas[n];
 }
 
-//En que segundo de la cancion hay que picar la nota n
+//Segundo de la cancion de la nota n (desfase + beat * 60 / bpm)
 float tiempo_de_nota(int n)
 {
     const Partitura *p = enemigo_actual->partitura;
-    return p->desfase + nota_de(n)->beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
+    return p->desfase + nota_de(n)->beat * (60.0f / p->bpm);
 }
 
-//Cambia la expresion de la mascara por un rato; al acabarse el tiempo regresa a seria
+//Cambia la expresion de la mascara por un rato
 void cambiar_expresion_heroe(Expresion e, float duracion)
 {
     rostro_poner_expresion(&mascara_heroe, e);
     tiempo_expresion = duracion;
 }
 
-//Cuanto se ha movido el retrato del heroe por la embestida (0 = en su lugar, -TAJO_ALTURA = arriba)
+//Cuanto sube el retrato del heroe en la embestida
 float desplazamiento_heroe(void)
 {
     if (tiempo_tajo < 0.0f) return 0.0f;
 
-    if (tiempo_tajo < TAJO_SUBIDA) //subiendo
+    if (tiempo_tajo < TAJO_SUBIDA)
     {
         return -TAJO_ALTURA * (tiempo_tajo / TAJO_SUBIDA);
     }
-    if (tiempo_tajo < TAJO_SUBIDA + TAJO_CORTE) //arriba, cortando
+    if (tiempo_tajo < TAJO_SUBIDA + TAJO_CORTE)
     {
         return -TAJO_ALTURA;
     }
-    float t = (tiempo_tajo - TAJO_SUBIDA - TAJO_CORTE) / TAJO_REGRESO; //bajando: de 0 a 1
+    float t = (tiempo_tajo - TAJO_SUBIDA - TAJO_CORTE) / TAJO_REGRESO;
     if (t > 1.0f) t = 1.0f;
     return -TAJO_ALTURA * (1.0f - t);
 }
 
-//El centro de la cara del heroe ahora mismo (sube con la embestida)
+//Centro de la cara del heroe ahorita
 Vector2 cara_heroe_actual(void)
 {
     return (Vector2){CARA_HEROE.x, CARA_HEROE.y + desplazamiento_heroe()};
 }
 
-//Angulo de la espada en grados: gira de -60 a +60 mientras dura el corte
+//Angulo de la espada durante el corte
 float angulo_espada(void)
 {
-    float t = (tiempo_tajo - TAJO_SUBIDA) / TAJO_CORTE; //de 0 a 1 durante el corte
+    float t = (tiempo_tajo - TAJO_SUBIDA) / TAJO_CORTE;
     if (t < 0.0f) t = 0.0f;
     if (t > 1.0f) t = 1.0f;
     return -ANGULO_TAJO + 2.0f * ANGULO_TAJO * t;
 }
 
-//La espada sale de arriba de la cabeza del heroe (su "mano")
+//De donde sale la espada
 Vector2 mano_heroe(void)
 {
     Vector2 cara = cara_heroe_actual();
     return (Vector2){cara.x, cara.y - RADIO_CARA_HEROE};
 }
 
-//La punta de la espada: desde la mano, LARGO_ESPADA pixeles en la direccion del angulo.
-//Con angulo 0 apunta hacia arriba, por eso x usa seno y y usa -coseno
+//Punta de la espada (para la colision)
 Vector2 punta_espada(void)
 {
     Vector2 mano = mano_heroe();
-    float a = angulo_espada() * DEG2RAD; //raylib trae DEG2RAD = PI / 180
+    float a = angulo_espada() * DEG2RAD;
     return (Vector2){mano.x + sinf(a) * LARGO_ESPADA, mano.y - cosf(a) * LARGO_ESPADA};
 }
 
-//Empieza un espadazo (si ya habia uno, vuelve a empezar)
+//Empieza un espadazo
 void iniciar_tajo(void)
 {
     tiempo_tajo = 0.0f;
     tajo_pego = 0;
 }
 
-//Lanza el ataque propio del enemigo actual. Busca casillas libres en el arreglo
+//Lanza el ataque del enemigo actual en casillas libres del arreglo
 void lanzar_ataque_enemigo(int dano_medios)
 {
     TipoAtaque tipo = enemigo_actual->tipo_ataque;
 
-    //La ballesta son dos flechas: el dano se reparte entre las dos (2 = 1 + 1, 1 = 1 + 0)
-    int cuantos = (tipo == ATAQUE_BALLESTA) ? 2 : 1;
+    int cuantos = (tipo == ATAQUE_BALLESTA) ? 2 : 1; //la ballesta lanza 2 flechas
 
     for (int n = 0; n < cuantos; n++)
     {
@@ -733,7 +766,7 @@ void lanzar_ataque_enemigo(int dano_medios)
         int dano = dano_medios;
         if (tipo == ATAQUE_BALLESTA) dano = (n == 0) ? (dano_medios + 1) / 2 : dano_medios / 2;
 
-        //Si no hubo casilla libre el ataque no se ve, pero el dano no se pierde
+        //Sin casilla libre el dano se aplica directo
         if (libre == -1)
         {
             heroe.vida_medios -= dano;
@@ -750,31 +783,29 @@ void lanzar_ataque_enemigo(int dano_medios)
 
         if (tipo == ATAQUE_LANZA)
         {
-            a->velocidad = 450.0f; //lenta, para que se vea venir
+            a->velocidad = 450.0f;
             a->espera = 0.0f;
         }
         else if (tipo == ATAQUE_BALLESTA)
         {
-            a->velocidad = 900.0f; //rapidas
-            a->espera = 0.12f * n; //la segunda sale 0.12 s despues
+            a->velocidad = 900.0f;
+            a->espera = 0.12f * n;
         }
         else
         {
             a->velocidad = 380.0f;
-            a->espera = 0.25f; //el brujo lo carga antes de lanzarlo
+            a->espera = 0.25f;
         }
     }
 }
 
-//Mueve el espadazo y los ataques del enemigo, y revisa sus colisiones
+//Mueve el espadazo y los ataques y revisa colisiones
 void actualizar_ataques(float dt)
 {
-    //El espadazo del heroe
     if (tiempo_tajo >= 0.0f)
     {
         tiempo_tajo += dt;
 
-        //Mientras corta, revisamos si la punta de la espada toco la cara del enemigo (punto contra circulo)
         int cortando = tiempo_tajo >= TAJO_SUBIDA && tiempo_tajo <= TAJO_SUBIDA + TAJO_CORTE;
         if (cortando && !tajo_pego && CheckCollisionPointCircle(punta_espada(), CARA_ENEMIGO, RADIO_CARA_ENEMIGO))
         {
@@ -783,50 +814,46 @@ void actualizar_ataques(float dt)
             marca_corte = 0.35f;
         }
 
-        if (tiempo_tajo > TAJO_SUBIDA + TAJO_CORTE + TAJO_REGRESO) tiempo_tajo = -1.0f; //termino
+        if (tiempo_tajo > TAJO_SUBIDA + TAJO_CORTE + TAJO_REGRESO) tiempo_tajo = -1.0f;
     }
 
-    //Los ataques del enemigo
+    //El dano se aplica cuando el ataque llega a la cara del heroe
     Vector2 cara_heroe = cara_heroe_actual();
     for (int i = 0; i < MAX_ATAQUES; i++)
     {
-        Ataque *a = &ataques[i]; //puntero a la casilla para no escribir ataques[i] cada vez
+        Ataque *a = &ataques[i];
         if (!a->activo) continue;
 
-        if (a->espera > 0.0f) //todavia no sale
+        if (a->espera > 0.0f)
         {
             a->espera -= dt;
             continue;
         }
 
         a->t += dt;
-        a->pos.y = a->inicio.y + a->velocidad * a->t; //todos bajan en linea recta...
+        a->pos.y = a->inicio.y + a->velocidad * a->t;
         a->pos.x = a->inicio.x;
         if (a->tipo == ATAQUE_ORBE)
         {
-            a->pos.x += sinf(a->t * 12.0f) * 40.0f; //...menos el orbe, que zigzaguea con un seno
+            a->pos.x += sinf(a->t * 12.0f) * 40.0f;
         }
 
-        //Colision circulo contra circulo: la punta del ataque contra la cara del heroe
         float radio = (a->tipo == ATAQUE_ORBE) ? 14.0f : 6.0f;
         if (CheckCollisionCircles(a->pos, radio, cara_heroe, RADIO_CARA_HEROE))
         {
-            a->activo = 0; //libera la casilla
+            a->activo = 0;
             sacudida_heroe = DURACION_SACUDIDA;
-            heroe.vida_medios -= a->dano_medios; //la vida se quita cuando el ataque LLEGA
-            cambiar_expresion_heroe(EXPRESION_TRISTE, 0.7f); //y a la mascara le duele
+            heroe.vida_medios -= a->dano_medios;
+            cambiar_expresion_heroe(EXPRESION_TRISTE, 0.7f);
         }
     }
 
-    //Los tiempos de temblor y de la marca van bajando hasta 0
     if (sacudida_enemigo > 0.0f) sacudida_enemigo -= dt;
     if (sacudida_heroe > 0.0f) sacudida_heroe -= dt;
     if (marca_corte > 0.0f) marca_corte -= dt;
 }
 
-//Califica la nota actual, lanza el ataque que toque y pasa a la siguiente
-//tipo: 0 = perfecto, 1 = bien, 2 = fallo
-//La vida no se quita aqui: la quita el ataque del enemigo cuando choca con el heroe
+//0 = perfecto, 1 = bien, 2 = fallo
 void calificar_nota(int tipo)
 {
     if (tipo == 0)
@@ -834,7 +861,7 @@ void calificar_nota(int tipo)
         perfectos++;
         juicio_texto = "PERFECTO";
         juicio_color = SKYBLUE;
-        iniciar_tajo(); //el heroe da un espadazo
+        iniciar_tajo();
         cambiar_expresion_heroe(EXPRESION_FELIZ, 0.5f);
     }
     else if (tipo == 1)
@@ -842,8 +869,8 @@ void calificar_nota(int tipo)
         buenos++;
         juicio_texto = "BIEN";
         juicio_color = GREEN;
-        iniciar_tajo(); //el heroe da un espadazo...
-        lanzar_ataque_enemigo(1); //...pero el enemigo tambien le pega: medio corazon
+        iniciar_tajo();
+        lanzar_ataque_enemigo(1);
         cambiar_expresion_heroe(EXPRESION_ENOJADA, 0.5f);
     }
     else
@@ -851,50 +878,43 @@ void calificar_nota(int tipo)
         fallos++;
         juicio_texto = "FALLO";
         juicio_color = RED;
-        lanzar_ataque_enemigo(2); //solo ataca el enemigo: un corazon completo
+        lanzar_ataque_enemigo(2);
     }
 
-    //Guardamos donde y cuando, para que el texto salga encima de esa nota y luego desaparezca
     juicio_pos = nota_de(nota_actual)->pos;
     juicio_inicio = tiempo_combate;
 
-    nota_actual++; //la siguiente pasa a ser la actual
+    nota_actual++;
 }
 
-//Revisa si el jugador pico la nota actual y la califica segun que tan cerca del golpe fue
+//Califica el clic segun que tan lejos del golpe fue
 void revisar_clic(void)
 {
-    //Se puede picar con el clic izquierdo o con Z / X (como en osu, apuntas con el mouse y picas con el teclado)
     int pico = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_Z) || IsKeyPressed(KEY_X);
     if (!pico) return;
-    if (nota_actual >= total_notas()) return; //ya no quedan notas
+    if (nota_actual >= total_notas()) return;
 
-    //Si la nota todavia no aparece, el clic no cuenta (asi no te castigamos por picar al aire)
     float falta = tiempo_de_nota(nota_actual) - tiempo_combate;
     if (falta > TIEMPO_APARICION) return;
 
-    //El mouse tiene que estar dentro del circulo, si picas fuera no pasa nada
     if (!CheckCollisionPointCircle(GetMousePosition(), nota_de(nota_actual)->pos, RADIO_NOTA)) return;
 
-    //Que tan lejos del golpe fue. fabsf es el valor absoluto, da igual si fue antes o despues
     float error = fabsf(falta);
 
     if (error <= VENTANA_PERFECTO) calificar_nota(0);
     else if (error <= VENTANA_BIEN) calificar_nota(1);
-    else calificar_nota(2); //picaste demasiado pronto
+    else calificar_nota(2);
 }
 
+//Cancion, clics, ataques, mascara y notas perdidas
 void actualizar_combate(float dt)
 {
-    //Si venimos de la pausa, la cancion sigue donde se quedo
     if (musica_pausada && musica_cargada)
     {
         ResumeMusicStream(musica_combate);
         musica_pausada = 0;
     }
 
-    //P: pausar tambien funciona en el combate (la pila guarda que estabamos peleando).
-    //La cancion se pausa tambien, si no seguiria sonando y las notas se desfasarian
     if (IsKeyPressed(KEY_P))
     {
         if (musica_cargada) PauseMusicStream(musica_combate);
@@ -905,33 +925,26 @@ void actualizar_combate(float dt)
 
     if (musica_cargada)
     {
-        //raylib necesita que cada cuadro le pidamos el siguiente pedazo de la cancion
         UpdateMusicStream(musica_combate);
 
-        //Cuando la cancion termina raylib la detiene sola. Si llegamos aqui vivos, ganamos
+        //Termino la cancion: ganamos
         if (!IsMusicStreamPlaying(musica_combate))
         {
             ganar_combate();
             return;
         }
 
-        //El reloj del combate ES la cancion: asi las notas nunca se desfasan de la musica
-        tiempo_combate = GetMusicTimePlayed(musica_combate);
+        tiempo_combate = GetMusicTimePlayed(musica_combate); //el reloj del combate es la cancion
     }
     else
     {
-        //Si no se encontro la cancion usamos nuestro propio reloj (y el combate no termina solo)
         tiempo_combate += dt;
     }
 
-    //Primero el clic y luego las notas vencidas, asi si picaste justo a tiempo en este cuadro cuenta el clic
     revisar_clic();
 
-    //El espadazo y los ataques avanzan y chocan (en la pausa no se llama esta funcion, asi que se congelan)
     actualizar_ataques(dt);
 
-    //La mascara: cuando se acaba el tiempo de su expresion vuelve a seria.
-    //Sus puntos se acercan a la expresion y se dibuja en su lienzo girando un poco de lado a lado
     if (tiempo_expresion > 0.0f)
     {
         tiempo_expresion -= dt;
@@ -940,55 +953,47 @@ void actualizar_combate(float dt)
     rostro_actualizar(&mascara_heroe, dt);
     rostro_dibujar_en_lienzo(&mascara_heroe, sinf(tiempo_combate * 1.5f) * 12.0f);
 
-    //Si a la nota actual ya se le paso su golpe por mas de VENTANA_BIEN y nadie la pico, es fallo.
-    //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez.
-    //nota_actual < total_notas() va primero para nunca salirnos del arreglo
+    //Notas que ya pasaron sin clic cuentan como fallo
     while (nota_actual < total_notas() && tiempo_combate > tiempo_de_nota(nota_actual) + VENTANA_BIEN)
     {
-        calificar_nota(2); //calificar_nota ya hace el nota_actual++
+        calificar_nota(2);
     }
 
-    //Si el heroe se queda sin vida antes de que acabe la cancion, perdimos
     if (heroe.vida_medios <= 0)
     {
         perder_combate();
     }
 }
 
-//Dibuja la espada del heroe y la marca del corte sobre el enemigo
+//Dibuja la espada en arco
 void dibujar_tajo(void)
 {
-    //La marca del corte: una linea diagonal sobre la cara del enemigo que se desvanece
     if (marca_corte > 0.0f)
     {
         float alpha = marca_corte / 0.35f;
         Vector2 desde = {CARA_ENEMIGO.x - 70, CARA_ENEMIGO.y - 55};
         Vector2 hasta = {CARA_ENEMIGO.x + 70, CARA_ENEMIGO.y + 55};
-        DrawLineEx(desde, hasta, 8, Fade(RED, alpha)); //la herida
-        DrawLineEx(desde, hasta, 3, Fade(RAYWHITE, alpha)); //el brillo del filo
+        DrawLineEx(desde, hasta, 8, Fade(RED, alpha));
+        DrawLineEx(desde, hasta, 3, Fade(RAYWHITE, alpha));
     }
 
-    //La espada solo se ve mientras sube y corta (al regresar ya la guardo)
     if (tiempo_tajo < 0.0f || tiempo_tajo > TAJO_SUBIDA + TAJO_CORTE) return;
 
     Vector2 mano = mano_heroe();
     float angulo = angulo_espada();
 
-    //DrawRectanglePro dibuja un rectangulo girado. El 'origen' es el punto del rectangulo que queda en 'mano'
-    //y alrededor del cual gira: lo ponemos abajo al centro, asi la hoja crece hacia arriba desde la mano
     Rectangle hoja = {mano.x, mano.y, 12, LARGO_ESPADA};
     DrawRectanglePro(hoja, (Vector2){6, LARGO_ESPADA}, angulo, (Color){220, 225, 235, 255});
-    Rectangle guarda = {mano.x, mano.y, 44, 8}; //la cruz de la empunadura
+    Rectangle guarda = {mano.x, mano.y, 44, 8};
     DrawRectanglePro(guarda, (Vector2){22, 4}, angulo, GOLD);
 
-    //Mientras corta, un rastro curvo detras de la punta
     if (tiempo_tajo >= TAJO_SUBIDA)
     {
         DrawRing(mano, LARGO_ESPADA - 10, LARGO_ESPADA, 270 - ANGULO_TAJO, 270 + angulo, 30, Fade(SKYBLUE, 0.5f));
     }
 }
 
-//Dibuja los ataques del enemigo, cada uno con su forma
+//Lanza, flechas u orbe
 void dibujar_ataques_enemigo(void)
 {
     for (int i = 0; i < MAX_ATAQUES; i++)
@@ -1000,7 +1005,6 @@ void dibujar_ataques_enemigo(void)
 
         if (a->espera > 0.0f)
         {
-            //Antes de salir: el orbe se carga (un anillo morado que se encoge); las flechas no se ven
             if (a->tipo == ATAQUE_ORBE)
             {
                 float r = 14.0f + a->espera * 120.0f;
@@ -1011,14 +1015,11 @@ void dibujar_ataques_enemigo(void)
 
         if (a->tipo == ATAQUE_LANZA)
         {
-            //El asta (una linea gruesa hacia arriba) y la punta (triangulo hacia abajo).
-            //Los vertices del triangulo van en sentido antihorario, como en el corazon
             DrawLineEx((Vector2){p.x, p.y - 90}, (Vector2){p.x, p.y - 14}, 6, (Color){130, 90, 50, 255});
             DrawTriangle((Vector2){p.x - 9, p.y - 16}, p, (Vector2){p.x + 9, p.y - 16}, LIGHTGRAY);
         }
         else if (a->tipo == ATAQUE_BALLESTA)
         {
-            //La flecha: mas delgada y corta, con plumas atras
             DrawLineEx((Vector2){p.x, p.y - 45}, (Vector2){p.x, p.y - 8}, 3, BEIGE);
             DrawTriangle((Vector2){p.x - 5, p.y - 10}, p, (Vector2){p.x + 5, p.y - 10}, LIGHTGRAY);
             DrawLineEx((Vector2){p.x, p.y - 45}, (Vector2){p.x - 6, p.y - 54}, 2, RED);
@@ -1026,7 +1027,6 @@ void dibujar_ataques_enemigo(void)
         }
         else
         {
-            //El orbe: estela con sus posiciones anteriores (mismo seno, tiempos de antes) y la esfera brillante
             Color morado = (Color){170, 80, 220, 255};
             for (int k = 4; k >= 1; k--)
             {
@@ -1041,12 +1041,11 @@ void dibujar_ataques_enemigo(void)
     }
 }
 
-//Dibuja un "retrato" con marco, la cara y el nombre debajo.
-//Si 'cara' no es NULL se pega el rostro 3D (su lienzo); si es NULL, una cara provisional
+//Marco con el nombre y la cara (el rostro 3D o un circulo)
 void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara, const Rostro *cara)
 {
-    DrawRectangleRec(r, (Color){25, 25, 35, 255}); //fondo del marco
-    DrawRectangleLinesEx(r, 3, PINK); //borde del marco
+    DrawRectangleRec(r, (Color){25, 25, 35, 255});
+    DrawRectangleLinesEx(r, 3, PINK);
 
     float cx = r.x + r.width / 2;
     float cy = r.y + r.height / 2 - 10;
@@ -1054,8 +1053,6 @@ void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara, const Ro
 
     if (cara != NULL)
     {
-        //El lienzo es una textura donde ya se dibujo el rostro en 3D. Se pega en un cuadrado centrado.
-        //El alto del rectangulo de origen va en negativo porque las render textures quedan de cabeza
         float lado = r.height * 0.85f;
         Rectangle origen = {0, 0, (float)cara->lienzo.texture.width, -(float)cara->lienzo.texture.height};
         Rectangle destino = {cx - lado / 2, cy - lado / 2, lado, lado};
@@ -1063,148 +1060,121 @@ void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara, const Ro
     }
     else
     {
-        //Cara provisional: un circulo con dos ojos, centrada en el marco
         DrawCircle((int)cx, (int)cy, radio, color_cara);
         DrawCircle((int)(cx - radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
         DrawCircle((int)(cx + radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
     }
 
-    //Nombre centrado abajo del marco
     DrawText(nombre, (int)(cx - MeasureText(nombre, 22) / 2), (int)(r.y + r.height - 28), 22, RAYWHITE);
 }
 
-//Dibuja la nota n: el circulo que se pica y el anillo que se va cerrando hacia el
+//Un circulo con su anillo que se va cerrando
 void dibujar_nota(int n)
 {
-    //Cuanto falta para el golpe. Si falta mas que TIEMPO_APARICION, todavia no se ve
     float falta = tiempo_de_nota(n) - tiempo_combate;
     if (falta > TIEMPO_APARICION) return;
 
-    //progreso va de 0 (acaba de aparecer) a 1 (es el momento exacto de picarla)
     float progreso = 1.0f - falta / TIEMPO_APARICION;
-    if (progreso > 1.0f) progreso = 1.0f; //ya paso el golpe: el anillo se queda pegado al circulo
+    if (progreso > 1.0f) progreso = 1.0f;
 
-    //El anillo empieza en 3 radios y se cierra hasta 1 radio justo en el golpe
-    //(es la misma formula del lerp de la camara: inicio + (fin - inicio) * t)
     float radio_anillo = RADIO_NOTA * 3.0f + (RADIO_NOTA - RADIO_NOTA * 3.0f) * progreso;
 
-    //La nota aparece transparente y se va haciendo solida (Fade cambia el alpha de un color)
     float alpha = progreso;
 
-    //La actual (la que toca picar) va en rosa, las demas en morado
     Color color_circulo = (n == nota_actual) ? PINK : (Color){150, 90, 200, 255};
     Vector2 pos = nota_de(n)->pos;
 
     DrawCircleV(pos, RADIO_NOTA, Fade(color_circulo, alpha));
-    DrawCircleLinesV(pos, RADIO_NOTA, Fade(RAYWHITE, alpha)); //borde blanco
-    DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, alpha)); //anillo de 3 px de grueso
+    DrawCircleLinesV(pos, RADIO_NOTA, Fade(RAYWHITE, alpha));
+    DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, alpha));
 
-    //El numerito es su lugar en la partitura (1, 2, 3...)
     const char *texto = TextFormat("%d", n + 1);
     DrawText(texto, (int)(pos.x - MeasureText(texto, 40) / 2), (int)(pos.y - 20), 40, Fade(RAYWHITE, alpha));
 }
 
-//Dibuja todas las notas que ya se ven
+//Las notas visibles (de atras para adelante)
 void dibujar_notas(void)
 {
-    //Si ya pasaron todas las notas no hay nada que dibujar
     if (nota_actual >= total_notas()) return;
 
-    //Buscamos la ultima nota visible: avanzamos mientras la siguiente exista y ya este a menos de TIEMPO_APARICION
     int ultima = nota_actual;
     while (ultima + 1 < total_notas() && tiempo_de_nota(ultima + 1) - tiempo_combate <= TIEMPO_APARICION)
     {
         ultima++;
     }
 
-    //Las dibujamos AL REVES (de la ultima a la actual) para que la actual quede encima de las demas.
-    //Con un arreglo esto es facil porque podemos ir a cualquier indice
     for (int n = ultima; n >= nota_actual; n--)
     {
         dibujar_nota(n);
     }
 }
 
-//Dibuja el texto del ultimo juicio: sube un poco y se desvanece en DURACION_JUICIO segundos
+//Texto PERFECTO/BIEN/FALLO que sube y se desvanece
 void dibujar_juicio(void)
 {
     if (juicio_texto == NULL) return;
 
-    float t = (tiempo_combate - juicio_inicio) / DURACION_JUICIO; //va de 0 a 1
-    if (t > 1.0f) return; //ya se termino de ver
+    float t = (tiempo_combate - juicio_inicio) / DURACION_JUICIO;
+    if (t > 1.0f) return;
 
-    float alpha = 1.0f - t; //se va haciendo transparente
-    int y = (int)(juicio_pos.y - RADIO_NOTA - 30 - t * 30); //arranca arriba de la nota y sube 30 px
+    float alpha = 1.0f - t;
+    int y = (int)(juicio_pos.y - RADIO_NOTA - 30 - t * 30);
     int x = (int)(juicio_pos.x - MeasureText(juicio_texto, 30) / 2);
     DrawText(juicio_texto, x, y, 30, Fade(juicio_color, alpha));
 }
 
+//Retratos, barra del tiempo, notas, ataques y HUD
 void dibujar_combate(void)
 {
-    //Fondo del combate (morado oscuro para que se note que ya no estamos explorando)
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
 
-    //Lado izquierdo: arriba el enemigo y abajo el heroe (mas chico)
-    //Si alguien recibio un golpe, su retrato tiembla: lo movemos a los lados con un seno que se apaga
     Rectangle marco_enemigo = MARCO_ENEMIGO;
     Rectangle marco_heroe = MARCO_HEROE;
-    marco_heroe.y += desplazamiento_heroe(); //la embestida sube el retrato del heroe
+    marco_heroe.y += desplazamiento_heroe();
     if (sacudida_enemigo > 0.0f) marco_enemigo.x += sinf(sacudida_enemigo * 80.0f) * 8.0f * (sacudida_enemigo / DURACION_SACUDIDA);
     if (sacudida_heroe > 0.0f) marco_heroe.x += sinf(sacudida_heroe * 80.0f) * 8.0f * (sacudida_heroe / DURACION_SACUDIDA);
-    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color, NULL); //los guardias aun no tienen rostro
+    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color, NULL);
 
-    //Destello rojo encima del retrato del enemigo si lo golpearon (mas fuerte justo al chocar)
     if (sacudida_enemigo > 0.0f) DrawRectangleRec(marco_enemigo, Fade(RED, 0.35f * sacudida_enemigo / DURACION_SACUDIDA));
 
-    //Barra de progreso de la cancion debajo del retrato del enemigo (cuando se llena, el enemigo cae).
-    //El ancho de la parte rosa es proporcional a lo que ya sono: ancho_total * tiempo / duracion
     Rectangle barra = {40, 355, 320, 22};
     float duracion = musica_cargada ? GetMusicTimeLength(musica_combate) : 0.0f;
-    float proporcion = (duracion > 0.0f) ? tiempo_combate / duracion : 0.0f; //nunca dividimos entre 0
+    float proporcion = (duracion > 0.0f) ? tiempo_combate / duracion : 0.0f;
     if (proporcion > 1.0f) proporcion = 1.0f;
-    DrawRectangleRec(barra, (Color){70, 70, 80, 255}); //fondo gris (lo que falta)
+    DrawRectangleRec(barra, (Color){70, 70, 80, 255});
     DrawRectangle((int)barra.x, (int)barra.y, (int)(barra.width * proporcion), (int)barra.height, PINK);
     DrawRectangleLinesEx(barra, 2, RAYWHITE);
 
-    //Texto "0:12 / 0:43" centrado en la barra. %02d pone un 0 a la izquierda si el numero tiene 1 cifra
     int seg = (int)tiempo_combate;
     int seg_total = (int)duracion;
     const char *texto_tiempo = TextFormat("%d:%02d / %d:%02d", seg / 60, seg % 60, seg_total / 60, seg_total % 60);
     DrawText(texto_tiempo, (int)(barra.x + barra.width / 2 - MeasureText(texto_tiempo, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
 
-    //El retrato del heroe va despues de la barra: en la embestida sube y debe quedar encima de ella
     dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255}, &mascara_heroe);
     if (sacudida_heroe > 0.0f) DrawRectangleRec(marco_heroe, Fade(RED, 0.35f * sacudida_heroe / DURACION_SACUDIDA));
 
-    //Los corazones del heroe debajo de su retrato
     dibujar_hud(90.0f, 635.0f);
 
-    //Los ataques van encima de los retratos y la barra
     dibujar_ataques_enemigo();
     dibujar_tajo();
 
-    //Lado derecho: el area donde aparecen los circulos del juego de ritmo
     DrawRectangleRec(AREA_RITMO, (Color){20, 12, 28, 255});
     DrawRectangleLinesEx(AREA_RITMO, 3, PINK);
 
-    //Los circulos van dentro del area. BeginScissorMode recorta lo que se salga del rectangulo
     BeginScissorMode((int)AREA_RITMO.x, (int)AREA_RITMO.y, (int)AREA_RITMO.width, (int)AREA_RITMO.height);
         dibujar_notas();
         dibujar_juicio();
     EndScissorMode();
 
-    //Antes de que aparezca la primera nota avisamos que se prepare
     if (tiempo_combate < tiempo_de_nota(0) - TIEMPO_APARICION)
     {
         const char *aviso = "Preparate...";
         DrawText(aviso, (int)(AREA_RITMO.x + AREA_RITMO.width / 2 - MeasureText(aviso, 40) / 2), 330, 40, RAYWHITE);
     }
 
-    //Contadores y controles arriba del area
     DrawText(TextFormat("Perfectos: %d   Bien: %d   Fallos: %d", perfectos, buenos, fallos), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, RAYWHITE);
     DrawText("Clic / Z / X: picar   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
 
-    //Si no se encontro la cancion lo avisamos en rojo (casi siempre es porque la ruta esta mal)
     if (!musica_cargada)
     {
         DrawText(TextFormat("No se encontro la cancion: %s", enemigo_actual->partitura->archivo_musica),
@@ -1214,71 +1184,63 @@ void dibujar_combate(void)
 
 
 //Estado: TUTORIAL
-//Son 5 pantallas que explican el combate, cada una con una animacion que se repite.
-//Enter, espacio o clic: siguiente. Retroceso: anterior. S: saltar todo
-
-//Quita el tutorial de la pila y empieza el combate contra el enemigo que lo activo
+//Sale del tutorial y empieza el combate
 void terminar_tutorial(void)
 {
     tutorial_visto = 1;
-    pila_pop(&pila); //sale TUTORIAL y queda EXPLORACION arriba
-    iniciar_combate(enemigo_tutorial); //y encima entra el COMBATE
+    pila_pop(&pila);
+    iniciar_combate(enemigo_tutorial);
     enemigo_tutorial = NULL;
 }
 
+//Cambiar de pantalla con clic o saltar con S
 void actualizar_tutorial(float dt)
 {
     tiempo_tutorial += dt;
 
-    //Siguiente pantalla (en la ultima, empieza el combate)
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
         if (pantalla_tutorial < NUM_PANTALLAS_TUTORIAL - 1)
         {
             pantalla_tutorial++;
-            tiempo_tutorial = 0.0f; //cada pantalla empieza su animacion desde cero
+            tiempo_tutorial = 0.0f;
         }
         else
         {
             terminar_tutorial();
         }
     }
-    //Pantalla anterior
     else if (IsKeyPressed(KEY_BACKSPACE) && pantalla_tutorial > 0)
     {
         pantalla_tutorial--;
         tiempo_tutorial = 0.0f;
     }
-    //Saltar el tutorial completo
     else if (IsKeyPressed(KEY_S))
     {
         terminar_tutorial();
     }
 }
 
-//Dibuja un circulo de ejemplo con su anillo. 'progreso' va de 0 (aparece) a 1 (momento de picar)
+//Circulo de ejemplo para las animaciones
 void dibujar_circulo_ejemplo(Vector2 pos, float progreso)
 {
-    float radio_anillo = RADIO_NOTA * 3.0f + (RADIO_NOTA - RADIO_NOTA * 3.0f) * progreso; //el mismo lerp del combate
+    float radio_anillo = RADIO_NOTA * 3.0f + (RADIO_NOTA - RADIO_NOTA * 3.0f) * progreso;
     DrawCircleV(pos, RADIO_NOTA, Fade(PINK, progreso));
     DrawCircleLinesV(pos, RADIO_NOTA, Fade(RAYWHITE, progreso));
     DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, progreso));
 }
 
-//La animacion de cada pantalla. (cx, cy) es el centro de la zona de la animacion
+//Animacion de cada pantalla
 void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
 {
     if (pantalla == 0)
     {
-        //Una barra de cancion que se llena en 4 segundos y vuelve a empezar.
-        //fmodf es el residuo con decimales: fmodf(5.5, 4) = 1.5, asi la animacion se repite sola
         float proporcion = fmodf(t, 4.0f) / 4.0f;
         Rectangle barra = {cx - 250, cy - 15, 500, 30};
         DrawRectangleRec(barra, (Color){70, 70, 80, 255});
         DrawRectangle((int)barra.x, (int)barra.y, (int)(barra.width * proporcion), (int)barra.height, PINK);
         DrawRectangleLinesEx(barra, 2, RAYWHITE);
 
-        //Cuando la barra se llena aparece el aviso
         if (proporcion > 0.85f)
         {
             const char *texto = "Enemigo derrotado!";
@@ -1287,7 +1249,6 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
     }
     else if (pantalla == 1)
     {
-        //Un ciclo de 2 segundos: el anillo se cierra en 1.5 s y en el segundo 1.5 "picamos"
         float ciclo = fmodf(t, 2.0f);
         float progreso = ciclo / 1.5f;
         if (progreso > 1.0f) progreso = 1.0f;
@@ -1299,29 +1260,25 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
         }
         else
         {
-            //Ya se pico: un destello que crece y el texto de PERFECTO
-            float d = (ciclo - 1.5f) / 0.5f; //de 0 a 1 en el medio segundo que queda
+            float d = (ciclo - 1.5f) / 0.5f;
             DrawCircleLinesV(pos, RADIO_NOTA + d * 40, Fade(SKYBLUE, 1.0f - d));
             DrawText("PERFECTO", (int)(cx - MeasureText("PERFECTO", 30) / 2), (int)(cy - RADIO_NOTA - 40 - d * 20), 30, Fade(SKYBLUE, 1.0f - d));
         }
 
-        //El "mouse": un triangulo que esta encima del circulo
         DrawTriangle((Vector2){cx + 10, cy + 5}, (Vector2){cx + 14, cy + 30}, (Vector2){cx + 28, cy + 22}, RAYWHITE);
     }
     else if (pantalla == 2)
     {
-        //Los tres juicios lado a lado, cada uno con el corazon que te deja
         const char *nombres[3] = {"PERFECTO", "BIEN", "FALLO"};
         const char *efectos[3] = {"no pierdes vida", "-1/2 corazon", "-1 corazon"};
         Color colores[3] = {SKYBLUE, GREEN, RED};
-        int medios_que_quedan[3] = {2, 1, 0}; //lleno, medio y vacio
+        int medios_que_quedan[3] = {2, 1, 0};
 
         for (int i = 0; i < 3; i++)
         {
-            float x = cx + (i - 1) * 230; //uno a la izquierda, uno al centro y uno a la derecha
+            float x = cx + (i - 1) * 230;
             DrawText(nombres[i], (int)(x - MeasureText(nombres[i], 30) / 2), (int)(cy - 60), 30, colores[i]);
 
-            //Un solo corazon, centrado debajo del nombre
             dibujar_corazon_vida(x - 18, cy - 10, 36, medios_que_quedan[i]);
 
             DrawText(efectos[i], (int)(x - MeasureText(efectos[i], 20) / 2), (int)(cy + 40), 20, LIGHTGRAY);
@@ -1329,9 +1286,8 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
     }
     else if (pantalla == 3)
     {
-        //Los corazones se van vaciando: medio corazon cada medio segundo y luego vuelven a llenarse
         int medios = VIDA_MAX_MEDIOS - ((int)(t * 2.0f) % (VIDA_MAX_MEDIOS + 1));
-        float ancho = 5 * 36 + 4 * 8; //5 corazones de 36 px con 8 px entre ellos
+        float ancho = 5 * 36 + 4 * 8;
         dibujar_vidas(cx - ancho / 2, cy - 18, medios);
 
         if (medios == 0)
@@ -1341,25 +1297,22 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
     }
     else
     {
-        //Un circulo que late al ritmo de la cancion del tutorial (100 BPM = un latido cada 0.6 s)
-        float latido = fmodf(t, 0.6f) / 0.6f; //de 0 a 1 en cada beat
+        float latido = fmodf(t, 0.6f) / 0.6f;
         float radio = RADIO_NOTA * (1.0f + 0.25f * (1.0f - latido));
         DrawCircleV((Vector2){cx, cy}, radio, PINK);
         DrawText("GO", (int)(cx - MeasureText("GO", 40) / 2), (int)(cy - 20), 40, RAYWHITE);
     }
 }
 
+//Titulo, explicacion y animacion
 void dibujar_tutorial(void)
 {
-    //Fondo igual al del combate para que se sienta parte de el
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
 
-    //El panel del centro
     Rectangle panel = {190, 90, 900, 540};
     DrawRectangleRec(panel, (Color){20, 12, 28, 255});
     DrawRectangleLinesEx(panel, 3, PINK);
 
-    //Cada pantalla aparece poco a poco (en 0.3 s) para que el cambio no sea brusco
     float alpha = tiempo_tutorial / 0.3f;
     if (alpha > 1.0f) alpha = 1.0f;
 
@@ -1371,17 +1324,14 @@ void dibujar_tutorial(void)
     DrawText(p->linea1, (int)(cx - MeasureText(p->linea1, 24) / 2), (int)panel.y + 120, 24, Fade(RAYWHITE, alpha));
     DrawText(p->linea2, (int)(cx - MeasureText(p->linea2, 24) / 2), (int)panel.y + 155, 24, Fade(RAYWHITE, alpha));
 
-    //La animacion va en medio del panel
     dibujar_demo_tutorial(pantalla_tutorial, tiempo_tutorial, cx, panel.y + 320);
 
-    //Puntitos abajo: uno por pantalla, el actual en rosa
     for (int i = 0; i < NUM_PANTALLAS_TUTORIAL; i++)
     {
         float x = cx + (i - (NUM_PANTALLAS_TUTORIAL - 1) / 2.0f) * 30;
         DrawCircle((int)x, (int)(panel.y + panel.height - 70), 7, (i == pantalla_tutorial) ? PINK : (Color){80, 80, 95, 255});
     }
 
-    //Controles (en la ultima pantalla Enter ya empieza el combate)
     const char *ayuda = (pantalla_tutorial == NUM_PANTALLAS_TUTORIAL - 1)
         ? "Enter: empezar el combate   Retroceso: anterior"
         : "Enter o clic: siguiente   Retroceso: anterior   S: saltar";
@@ -1390,23 +1340,21 @@ void dibujar_tutorial(void)
 
 
 //Estado: RESULTADO
-//La pantalla de VICTORIA o DERROTA. Si venimos de un combate muestra los puntos.
-//Los puntos se calculan igual que en la base de datos: perfecto 300, bien 100, fallo 0
-
+//perfecto 300, bien 100, fallo 0
 int calcular_puntaje(void)
 {
     return perfectos * 300 + buenos * 100;
 }
 
-//Precision en porcentaje: los puntos que hiciste entre los que pudiste hacer si todo fuera perfecto
+//Porcentaje del puntaje maximo
 float calcular_precision(void)
 {
     int total = perfectos + buenos + fallos;
-    if (total == 0) return 0.0f; //sin notas no dividimos entre 0
+    if (total == 0) return 0.0f;
     return (float)calcular_puntaje() / (float)(total * 300) * 100.0f;
 }
 
-//La letra segun la precision (la misma tabla que en la base de datos)
+//S, A, B, C o D
 const char *calcular_calificacion(float precision)
 {
     if (precision >= 95.0f) return "S";
@@ -1416,51 +1364,48 @@ const char *calcular_calificacion(float precision)
     return "D";
 }
 
+//Se cierra con clic despues de 1 segundo
 void actualizar_resultado(float dt)
 {
     tiempo_resultado += dt;
 
-    //Esperamos 1 segundo antes de aceptar Enter o clic. Si no, el ultimo clic que diste en el combate
-    //(o uno justo despues) cerraria la pantalla antes de que alcances a verla
     if (tiempo_resultado < 1.0f) return;
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
     {
-        pila_pop(&pila); //queda arriba lo de abajo: EXPLORACION si ganamos, MENU si perdimos
+        pila_pop(&pila);
     }
 }
 
-//Dibuja un renglon de la tabla de puntos. 'aparece' es el segundo en que empieza a verse
+//Un renglon de la tabla que aparece poco a poco
 void dibujar_renglon(const char *nombre, const char *valor, Color color, float y, float aparece)
 {
-    float alpha = (tiempo_resultado - aparece) / 0.3f; //tarda 0.3 s en aparecer
+    float alpha = (tiempo_resultado - aparece) / 0.3f;
     if (alpha <= 0.0f) return;
     if (alpha > 1.0f) alpha = 1.0f;
 
     DrawText(nombre, 420, (int)y, 30, Fade(LIGHTGRAY, alpha));
-    DrawText(valor, 760 - MeasureText(valor, 30), (int)y, 30, Fade(color, alpha)); //alineado a la derecha
+    DrawText(valor, 760 - MeasureText(valor, 30), (int)y, 30, Fade(color, alpha));
 }
 
+//Victoria o derrota con el puntaje
 void dibujar_resultado(void)
 {
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
 
-    //Titulo: aparece y "cae" un poco en 0.5 s
     float t = tiempo_resultado / 0.5f;
     if (t > 1.0f) t = 1.0f;
     const char *titulo = resultado_gano ? "VICTORIA" : "DERROTA";
     Color color_titulo = resultado_gano ? SKYBLUE : RED;
-    int y_titulo = (int)(60 + 30 * t); //baja de 60 a 90
+    int y_titulo = (int)(60 + 30 * t);
     DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 80) / 2, y_titulo, 80, Fade(color_titulo, t));
 
-    //Subtitulo
     const char *sub;
     if (!resultado_con_puntos) sub = "Te quedaste sin corazones";
     else if (resultado_gano) sub = TextFormat("Derrotaste a %s", resultado_enemigo);
     else sub = TextFormat("%s te derroto", resultado_enemigo);
     DrawText(sub, ANCHO_VENTANA / 2 - MeasureText(sub, 28) / 2, 190, 28, Fade(RAYWHITE, t));
 
-    //Los puntos del combate: cada renglon aparece 0.25 s despues del anterior
     if (resultado_con_puntos)
     {
         float precision = calcular_precision();
@@ -1468,9 +1413,8 @@ void dibujar_resultado(void)
         dibujar_renglon("Bien", TextFormat("%d", buenos), GREEN, 315, 0.85f);
         dibujar_renglon("Fallos", TextFormat("%d", fallos), RED, 360, 1.1f);
         dibujar_renglon("Puntaje", TextFormat("%d", calcular_puntaje()), PINK, 425, 1.35f);
-        dibujar_renglon("Precision", TextFormat("%.1f%%", precision), PINK, 470, 1.6f); //%% imprime un %
+        dibujar_renglon("Precision", TextFormat("%.1f%%", precision), PINK, 470, 1.6f);
 
-        //La calificacion grande a la derecha, al final de todo
         float a = (tiempo_resultado - 1.9f) / 0.3f;
         if (a > 0.0f)
         {
@@ -1481,7 +1425,6 @@ void dibujar_resultado(void)
         }
     }
 
-    //Instrucciones (solo cuando ya se puede cerrar)
     if (tiempo_resultado >= 1.0f)
     {
         const char *ayuda = resultado_gano ? "Enter: continuar" : "Enter: volver al menu";
@@ -1491,15 +1434,12 @@ void dibujar_resultado(void)
 
 
 //Estado: PAUSA
-
 void actualizar_pausa(void)
 {
-    //P: continuar. Quitamos PAUSA y queda arriba el estado que estaba debajo (la exploracion)
     if (IsKeyPressed(KEY_P))
     {
         pila_pop(&pila);
     }
-    //M: regresar al menu principal. Vaciamos toda la pila y dejamos solo el MENU
     else if (IsKeyPressed(KEY_M))
     {
         pila_vaciar(&pila);
@@ -1509,8 +1449,6 @@ void actualizar_pausa(void)
 
 void dibujar_pausa(void)
 {
-    //Un rectangulo negro semitransparente encima del juego congelado.
-    //El ultimo numero del color (160) es la transparencia: 0 = invisible, 255 = solido
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){0, 0, 0, 160});
 
     const char *titulo = "PAUSA";
@@ -1522,38 +1460,33 @@ void dibujar_pausa(void)
 
 
 //Estado: MENU
-
-//Devuelve el rectangulo de la pantalla que ocupa el boton numero i.
-//Lo usamos para dibujar el boton y para saber si el mouse esta encima de el.
+//Rectangulo de cada opcion
 Rectangle rect_opcion(int i)
 {
-    //x: centrado (mitad de la ventana menos la mitad del ancho del boton)
-    //y: el primer boton en 330 y cada uno 70 pixeles mas abajo que el anterior
     return (Rectangle){ANCHO_VENTANA / 2 - 160, 330 + i * 70, 320, 54};
 }
 
-//Hace lo que dice la opcion que se eligio
+//Que hace cada opcion
 void elegir_opcion(int opcion)
 {
-    if (opcion == 0) //Iniciar historia
+    if (opcion == 0)
     {
-        pila_push(&pila, ESTADO_CINEMATICA); //metemos la cinematica encima del menu
+        pila_push(&pila, ESTADO_CINEMATICA);
     }
-    else if (opcion == 1) //Jugar
+    else if (opcion == 1)
     {
-        reiniciar_mundo(); //el heroe empieza de nuevo en el centro
-        pila_push(&pila, ESTADO_EXPLORACION); //metemos la exploracion encima del menu
+        reiniciar_mundo();
+        pila_push(&pila, ESTADO_EXPLORACION);
     }
-    else //Salir
+    else
     {
         salir = 1;
     }
 }
 
+//Flechas, Enter o mouse
 void actualizar_menu(void)
 {
-    //Teclado: flechas o W/S para moverse entre opciones.
-    //El % (modulo) hace que al bajar desde la ultima regrese a la primera, y al reves.
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
     {
         opcion_menu = (opcion_menu + 1) % NUM_OPCIONES;
@@ -1563,17 +1496,15 @@ void actualizar_menu(void)
         opcion_menu = (opcion_menu + NUM_OPCIONES - 1) % NUM_OPCIONES;
     }
 
-    //Enter o espacio eligen la opcion seleccionada
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE))
     {
         elegir_opcion(opcion_menu);
     }
 
-    //Mouse: si esta encima de un boton lo selecciona, y si da clic lo elige
     Vector2 mouse = GetMousePosition();
     for (int i = 0; i < NUM_OPCIONES; i++)
     {
-        if (CheckCollisionPointRec(mouse, rect_opcion(i))) //el punto del mouse esta dentro del boton?
+        if (CheckCollisionPointRec(mouse, rect_opcion(i)))
         {
             opcion_menu = i;
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
@@ -1586,24 +1517,20 @@ void actualizar_menu(void)
 
 void dibujar_menu(void)
 {
-    //Titulo centrado: MeasureText dice cuantos pixeles mide el texto, y le restamos la mitad al centro
     const char *titulo = "OSU ADVENTURE";
     DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 70) / 2, 150, 70, PINK);
 
     const char *subtitulo = "La mascara de la mala suerte";
     DrawText(subtitulo, ANCHO_VENTANA / 2 - MeasureText(subtitulo, 24) / 2, 235, 24, LIGHTGRAY);
 
-    //Los botones
     for (int i = 0; i < NUM_OPCIONES; i++)
     {
         Rectangle r = rect_opcion(i);
-        int elegida = (i == opcion_menu); //1 si este es el boton seleccionado
+        int elegida = (i == opcion_menu);
 
-        //Fondo y borde del boton (morado y dorado si esta seleccionado, gris si no)
         DrawRectangleRec(r, elegida ? (Color){90, 60, 140, 255} : (Color){50, 50, 65, 255});
         DrawRectangleLinesEx(r, 2, elegida ? PINK : GRAY);
 
-        //Texto del boton centrado dentro del rectangulo
         int ancho_texto = MeasureText(OPCIONES_MENU[i], 28);
         DrawText(OPCIONES_MENU[i], (int)(r.x + r.width / 2 - ancho_texto / 2), (int)(r.y + 13), 28, elegida ? PINK : RAYWHITE);
     }
@@ -1613,11 +1540,8 @@ void dibujar_menu(void)
 
 
 //Estado: CINEMATICA
-//Por ahora solo muestra un aviso, la cinematica de verdad se hace despues
-
 void actualizar_cinematica(void)
 {
-    //Enter o ESC quitan la cinematica de la pila y queda el menu en el tope
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE))
     {
         pila_pop(&pila);
@@ -1634,8 +1558,7 @@ void dibujar_cinematica(void)
 }
 
 
-//Dibujar cualquier estado
-//Lo pasamos a una funcion para poder dibujar tambien el estado que esta debajo de la pausa
+//Dibuja segun el estado del tope de la pila
 void dibujar_estado(Estado estado)
 {
     switch (estado)
@@ -1647,7 +1570,6 @@ void dibujar_estado(Estado estado)
         case ESTADO_TUTORIAL: dibujar_tutorial(); break;
         case ESTADO_RESULTADO: dibujar_resultado(); break;
         case ESTADO_PAUSA:
-            //Primero dibujamos el estado de abajo (congelado) y despues el aviso de pausa encima
             dibujar_estado(pila_debajo(&pila));
             dibujar_pausa();
             break;
@@ -1658,46 +1580,42 @@ void dibujar_estado(Estado estado)
 //Main
 int main(void)
 {
-    //Crea la ventana y el contexto de OpenGL
+    //Ventana, audio y carpeta del proyecto
     InitWindow(ANCHO_VENTANA, ALTO_VENTANA, "Osu Adventure");
 
-    //60 fps para que se vea fluido
     SetTargetFPS(60);
 
-    //Prendemos la bocina: sin esto ninguna cancion suena
     InitAudioDevice();
 
-    //Nos cambiamos a la carpeta del proyecto (juego.exe esta en build/, asi que subimos una carpeta).
-    //Asi la ruta "assets/musica/..." funciona aunque abran el .exe con doble clic
     ChangeDirectory(GetApplicationDirectory());
     ChangeDirectory("..");
 
-    //El rostro: el grafo se construye una vez, y la mascara del heroe genera su textura y su lienzo
-    //(tiene que ser despues de InitWindow, porque las texturas viven en la tarjeta de video)
+    //Rostro, caballero y texturas (despues de InitWindow)
     rostro_iniciar_grafo();
     rostro_imprimir_resumen();
     rostro_crear(&mascara_heroe, 1);
+    caballero_cargar();
+    cargar_texturas_mapa();
 
-    //Por defecto raylib cierra la ventana con ESC. Lo quitamos para que solo se salga con la opcion "Salir"
-    SetExitKey(KEY_NULL);
+    //Luces del mapa
+    luz_poner_ambiente(LUZ_AMBIENTE);
+    luz_poner_sol(SOL_DIRECCION, SOL_COLOR, SOL_INTENSIDAD);
+    luz_poner_antorcha(ANTORCHA_POS, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD, ANTORCHA_ALCANCE);
+    luz_poner_camara(DISTANCIA_CAMARA);
 
-    //Ponemos al heroe y a la camara en su lugar
+    SetExitKey(KEY_NULL); //ESC ya no cierra el juego
+
     reiniciar_mundo();
 
-    //Creamos la pila vacia y metemos el primer estado: el juego arranca en el menu principal
+    //El juego empieza en el menu
     pila_iniciar(&pila);
     pila_push(&pila, ESTADO_MENU);
 
-    //Este es el ciclo principal del juego y se repite hasta cerrar la ventana o elegir "Salir"
-    //Es decir nuestro GlutMainLoop pero con raylib
+    //Ciclo principal: actualizar y dibujar el estado del tope de la pila
     while (!WindowShouldClose() && !salir)
     {
-        //Tiempo que tardo el ultimo cuadro (en segundos, ~0.016 a 60 FPS).
-        //Multiplicar por dt hace que la velocidad sea igual en cualquier PC.
         float dt = GetFrameTime();
 
-        //1.ACTUALIZAR
-        //Solo se actualiza el estado que esta arriba (en el tope) de la pila
         switch (pila_tope(&pila))
         {
             case ESTADO_MENU: actualizar_menu(); break;
@@ -1707,15 +1625,13 @@ int main(void)
             case ESTADO_COMBATE: actualizar_combate(dt); break;
             case ESTADO_TUTORIAL: actualizar_tutorial(dt); break;
             case ESTADO_RESULTADO: actualizar_resultado(dt); break;
-            default: break; //los demas estados todavia no tienen funcion
+            default: break;
         }
 
-        //2.DIBUJAR
         BeginDrawing();
 
-            ClearBackground((Color){30, 30, 40, 255}); //El fondo (Azul oscuro)
+            ClearBackground((Color){30, 30, 40, 255});
 
-            //Igual que al actualizar, solo se dibuja el estado del tope
             dibujar_estado(pila_tope(&pila));
 
             DrawFPS(ANCHO_VENTANA - 90, 10);
@@ -1723,10 +1639,11 @@ int main(void)
         EndDrawing();
     }
 
-    //Antes de salir liberamos la memoria de la pila (cada push hizo un malloc)
     pila_vaciar(&pila);
-    detener_musica(); //si saliste con una cancion cargada, la liberamos
+    detener_musica();
     rostro_destruir(&mascara_heroe);
+    caballero_descargar();
+    descargar_texturas_mapa();
     CloseAudioDevice();
     CloseWindow();
     return 0;

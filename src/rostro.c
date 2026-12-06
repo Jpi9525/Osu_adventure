@@ -724,13 +724,59 @@ static void dibujar_cabeza_mascara(void)
     DrawSphere((Vector3){-0.31f, 0.28f, -0.07f}, 0.06f, (Color){255, 220, 90, 255});
 }
 
-//Dibuja el rostro dentro de su lienzo con una camara en perspectiva.
-//giro = cuantos grados esta volteado el rostro a los lados (para que se note que es 3D)
-void rostro_dibujar_en_lienzo(Rostro *r, float giro)
+//Dibuja la cabeza (si es la mascara) y la malla del rostro con la matriz que este activa.
+//Asi el mismo dibujo sirve para el retrato del combate y para el caballero del mapa
+void rostro_dibujar_3d(Rostro *r)
 {
     //La luz viene de arriba a la izquierda y de frente (vector normalizado)
     const Vector3 LUZ = {-0.42f, 0.55f, 0.72f};
 
+    if (r->es_mascara)
+    {
+        dibujar_cabeza_mascara(); //lo que esta detras de la mascara: la cofia, la sombra y los ojos
+    }
+
+    rlSetTexture(r->textura.id); //igual que glBindTexture
+    rlBegin(RL_TRIANGLES); //igual que glBegin(GL_TRIANGLES)
+    for (int t = 0; t < total_triangulos; t++)
+    {
+        if (es_hueco_ojo(t) || es_hueco_boca(t)) continue; //los huecos de ojos y boca no se rellenan
+
+        int ids[3] = {malla[t].a, malla[t].b, malla[t].c};
+        Vector3 pa = r->actual[ids[0]], pb = r->actual[ids[1]], pc = r->actual[ids[2]];
+
+        //Normal de la cara con producto cruz (igual que calcular_normales en GLUT)
+        Vector3 u = {pb.x - pa.x, pb.y - pa.y, pb.z - pa.z};
+        Vector3 v = {pc.x - pa.x, pc.y - pa.y, pc.z - pa.z};
+        Vector3 n = {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+        float largo = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+        if (largo > 1e-9f) { n.x /= largo; n.y /= largo; n.z /= largo; }
+        if (n.z < 0.0f) { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
+
+        //Iluminacion por cara (difusa, como GL_FLAT): ambiente + difusa * max(0, n . luz)
+        float difusa = n.x * LUZ.x + n.y * LUZ.y + n.z * LUZ.z;
+        if (difusa < 0.0f) difusa = 0.0f;
+        float luz = 0.35f + 0.8f * difusa;
+        if (luz > 1.0f) luz = 1.0f;
+        unsigned char g = (unsigned char)(255 * luz);
+        rlColor4ub(g, g, g, 255); //el color multiplica a la textura (como GL_MODULATE)
+
+        for (int k = 0; k < 3; k++)
+        {
+            int id = ids[k];
+            //Coordenada de textura con la posicion BASE: asi la textura se queda pegada a la piel
+            rlTexCoord2f((rostro[id].base.x + 1.0f) * 0.5f, (rostro[id].base.y + 1.0f) * 0.5f);
+            rlVertex3f(r->actual[id].x, r->actual[id].y, r->actual[id].z);
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+//Dibuja el rostro dentro de su lienzo con una camara en perspectiva.
+//giro = cuantos grados esta volteado el rostro a los lados (para que se note que es 3D)
+void rostro_dibujar_en_lienzo(Rostro *r, float giro)
+{
     Camera3D cam = {0};
     cam.position = (Vector3){0.0f, 0.0f, 2.7f};
     cam.target = (Vector3){0.0f, 0.0f, 0.0f};
@@ -742,58 +788,17 @@ void rostro_dibujar_en_lienzo(Rostro *r, float giro)
         ClearBackground(BLANK); //fondo transparente: se ve el marco del retrato detras
         BeginMode3D(cam);
 
-            //Si es la mascara, primero va lo que esta DETRAS de ella: hombros con armadura, cuello,
-            //la cofia (cabeza) y la sombra de la cara, para que se vea que alguien la trae puesta
+            //Si es la mascara, primero van los hombros con armadura, el cuello y la capa (no giran)
             if (r->es_mascara)
             {
                 dibujar_cuerpo_mascara();
             }
 
             rlPushMatrix(); //igual que glPushMatrix
-            rlRotatef(giro, 0.0f, 1.0f, 0.0f);
-
-            if (r->es_mascara)
-            {
-                dibujar_cabeza_mascara(); //gira junto con la mascara
-            }
-
-            rlSetTexture(r->textura.id); //igual que glBindTexture
-            rlBegin(RL_TRIANGLES); //igual que glBegin(GL_TRIANGLES)
-            for (int t = 0; t < total_triangulos; t++)
-            {
-                if (es_hueco_ojo(t) || es_hueco_boca(t)) continue; //los huecos de ojos y boca no se rellenan
-
-                int ids[3] = {malla[t].a, malla[t].b, malla[t].c};
-                Vector3 pa = r->actual[ids[0]], pb = r->actual[ids[1]], pc = r->actual[ids[2]];
-
-                //Normal de la cara con producto cruz (igual que calcular_normales en GLUT)
-                Vector3 u = {pb.x - pa.x, pb.y - pa.y, pb.z - pa.z};
-                Vector3 v = {pc.x - pa.x, pc.y - pa.y, pc.z - pa.z};
-                Vector3 n = {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
-                float largo = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
-                if (largo > 1e-9f) { n.x /= largo; n.y /= largo; n.z /= largo; }
-                if (n.z < 0.0f) { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
-
-                //Iluminacion por cara (difusa, como GL_FLAT): ambiente + difusa * max(0, n . luz)
-                float difusa = n.x * LUZ.x + n.y * LUZ.y + n.z * LUZ.z;
-                if (difusa < 0.0f) difusa = 0.0f;
-                float luz = 0.35f + 0.8f * difusa;
-                if (luz > 1.0f) luz = 1.0f;
-                unsigned char g = (unsigned char)(255 * luz);
-                rlColor4ub(g, g, g, 255); //el color multiplica a la textura (como GL_MODULATE)
-
-                for (int k = 0; k < 3; k++)
-                {
-                    int id = ids[k];
-                    //Coordenada de textura con la posicion BASE: asi la textura se queda pegada a la piel
-                    rlTexCoord2f((rostro[id].base.x + 1.0f) * 0.5f, (rostro[id].base.y + 1.0f) * 0.5f);
-                    rlVertex3f(r->actual[id].x, r->actual[id].y, r->actual[id].z);
-                }
-            }
-            rlEnd();
-            rlSetTexture(0);
-
+                rlRotatef(giro, 0.0f, 1.0f, 0.0f);
+                rostro_dibujar_3d(r); //la cabeza gira junto con la mascara
             rlPopMatrix();
+
         EndMode3D();
     EndTextureMode();
 }

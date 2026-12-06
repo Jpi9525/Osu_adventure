@@ -43,6 +43,7 @@ void rostro_crear(Rostro *r, int es_mascara); //genera su textura y su lienzo (d
 void rostro_destruir(Rostro *r); //libera la textura y el lienzo
 void rostro_poner_expresion(Rostro *r, Expresion e); //cambia la expresion objetivo
 void rostro_actualizar(Rostro *r, float dt); //acerca los puntos actuales a los de la expresion
+void rostro_dibujar_3d(Rostro *r); //dibuja la cabeza y la malla con la matriz actual (sirve para el caballero del mapa)
 void rostro_dibujar_en_lienzo(Rostro *r, float giro); //dibuja el rostro en 3D dentro de su lienzo
 
 #endif
