@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stddef.h> //para usar NULL (puntero que no apunta a nada)
 #include "pila_estados.h" //Nuestra pila de estados (menu, exploracion, pausa...)
+#include "rostro.h" //El rostro como grafo (la mascara del heroe y la cara del brujo)
 
 //Constantes de la ventana
 #define ANCHO_VENTANA 1280
@@ -242,6 +243,10 @@ static float tiempo_tajo = -1.0f; //segundos desde que empezo; negativo = no hay
 static int tajo_pego = 0; //1 = la espada ya toco al enemigo en este tajo (para no pegar dos veces)
 static float marca_corte = 0.0f; //segundos que le quedan a la marca del corte sobre la cara del enemigo
 
+//La mascara del heroe: es la cara del villano (el grafo de rostro.c) y reacciona en el combate
+static Rostro mascara_heroe;
+static float tiempo_expresion = 0.0f; //segundos que le quedan a la expresion antes de volver a seria
+
 static float sacudida_enemigo = 0.0f; //segundos que le quedan temblando al retrato del enemigo
 static float sacudida_heroe = 0.0f;
 
@@ -338,6 +343,11 @@ void iniciar_combate(Enemigo *enemigo)
 
     //Ningun ataque volando y nadie temblando
     for (int i = 0; i < MAX_ATAQUES; i++) ataques[i].activo = 0;
+
+    //La mascara empieza seria, y la dibujamos una vez para que el primer cuadro no salga vacio
+    rostro_poner_expresion(&mascara_heroe, EXPRESION_SERIA);
+    tiempo_expresion = 0.0f;
+    rostro_dibujar_en_lienzo(&mascara_heroe, 0.0f);
     tiempo_tajo = -1.0f;
     marca_corte = 0.0f;
     sacudida_enemigo = 0.0f;
@@ -641,6 +651,13 @@ float tiempo_de_nota(int n)
     return p->desfase + nota_de(n)->beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
 }
 
+//Cambia la expresion de la mascara por un rato; al acabarse el tiempo regresa a seria
+void cambiar_expresion_heroe(Expresion e, float duracion)
+{
+    rostro_poner_expresion(&mascara_heroe, e);
+    tiempo_expresion = duracion;
+}
+
 //Cuanto se ha movido el retrato del heroe por la embestida (0 = en su lugar, -TAJO_ALTURA = arriba)
 float desplazamiento_heroe(void)
 {
@@ -797,6 +814,7 @@ void actualizar_ataques(float dt)
             a->activo = 0; //libera la casilla
             sacudida_heroe = DURACION_SACUDIDA;
             heroe.vida_medios -= a->dano_medios; //la vida se quita cuando el ataque LLEGA
+            cambiar_expresion_heroe(EXPRESION_TRISTE, 0.7f); //y a la mascara le duele
         }
     }
 
@@ -817,6 +835,7 @@ void calificar_nota(int tipo)
         juicio_texto = "PERFECTO";
         juicio_color = SKYBLUE;
         iniciar_tajo(); //el heroe da un espadazo
+        cambiar_expresion_heroe(EXPRESION_FELIZ, 0.5f);
     }
     else if (tipo == 1)
     {
@@ -825,6 +844,7 @@ void calificar_nota(int tipo)
         juicio_color = GREEN;
         iniciar_tajo(); //el heroe da un espadazo...
         lanzar_ataque_enemigo(1); //...pero el enemigo tambien le pega: medio corazon
+        cambiar_expresion_heroe(EXPRESION_ENOJADA, 0.5f);
     }
     else
     {
@@ -909,6 +929,16 @@ void actualizar_combate(float dt)
 
     //El espadazo y los ataques avanzan y chocan (en la pausa no se llama esta funcion, asi que se congelan)
     actualizar_ataques(dt);
+
+    //La mascara: cuando se acaba el tiempo de su expresion vuelve a seria.
+    //Sus puntos se acercan a la expresion y se dibuja en su lienzo girando un poco de lado a lado
+    if (tiempo_expresion > 0.0f)
+    {
+        tiempo_expresion -= dt;
+        if (tiempo_expresion <= 0.0f) rostro_poner_expresion(&mascara_heroe, EXPRESION_SERIA);
+    }
+    rostro_actualizar(&mascara_heroe, dt);
+    rostro_dibujar_en_lienzo(&mascara_heroe, sinf(tiempo_combate * 1.5f) * 12.0f);
 
     //Si a la nota actual ya se le paso su golpe por mas de VENTANA_BIEN y nadie la pico, es fallo.
     //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez.
@@ -1011,20 +1041,33 @@ void dibujar_ataques_enemigo(void)
     }
 }
 
-//Dibuja un "retrato" con marco, una cara provisional y el nombre debajo.
-//Mas adelante aqui ira la cara de verdad (tu rostro para el brujo).
-void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara)
+//Dibuja un "retrato" con marco, la cara y el nombre debajo.
+//Si 'cara' no es NULL se pega el rostro 3D (su lienzo); si es NULL, una cara provisional
+void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara, const Rostro *cara)
 {
     DrawRectangleRec(r, (Color){25, 25, 35, 255}); //fondo del marco
     DrawRectangleLinesEx(r, 3, PINK); //borde del marco
 
-    //Cara provisional: un circulo con dos ojos, centrada en el marco
     float cx = r.x + r.width / 2;
     float cy = r.y + r.height / 2 - 10;
     float radio = r.height * 0.32f;
-    DrawCircle((int)cx, (int)cy, radio, color_cara);
-    DrawCircle((int)(cx - radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
-    DrawCircle((int)(cx + radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
+
+    if (cara != NULL)
+    {
+        //El lienzo es una textura donde ya se dibujo el rostro en 3D. Se pega en un cuadrado centrado.
+        //El alto del rectangulo de origen va en negativo porque las render textures quedan de cabeza
+        float lado = r.height * 0.85f;
+        Rectangle origen = {0, 0, (float)cara->lienzo.texture.width, -(float)cara->lienzo.texture.height};
+        Rectangle destino = {cx - lado / 2, cy - lado / 2, lado, lado};
+        DrawTexturePro(cara->lienzo.texture, origen, destino, (Vector2){0, 0}, 0.0f, WHITE);
+    }
+    else
+    {
+        //Cara provisional: un circulo con dos ojos, centrada en el marco
+        DrawCircle((int)cx, (int)cy, radio, color_cara);
+        DrawCircle((int)(cx - radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
+        DrawCircle((int)(cx + radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
+    }
 
     //Nombre centrado abajo del marco
     DrawText(nombre, (int)(cx - MeasureText(nombre, 22) / 2), (int)(r.y + r.height - 28), 22, RAYWHITE);
@@ -1108,7 +1151,7 @@ void dibujar_combate(void)
     marco_heroe.y += desplazamiento_heroe(); //la embestida sube el retrato del heroe
     if (sacudida_enemigo > 0.0f) marco_enemigo.x += sinf(sacudida_enemigo * 80.0f) * 8.0f * (sacudida_enemigo / DURACION_SACUDIDA);
     if (sacudida_heroe > 0.0f) marco_heroe.x += sinf(sacudida_heroe * 80.0f) * 8.0f * (sacudida_heroe / DURACION_SACUDIDA);
-    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color);
+    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color, NULL); //los guardias aun no tienen rostro
 
     //Destello rojo encima del retrato del enemigo si lo golpearon (mas fuerte justo al chocar)
     if (sacudida_enemigo > 0.0f) DrawRectangleRec(marco_enemigo, Fade(RED, 0.35f * sacudida_enemigo / DURACION_SACUDIDA));
@@ -1130,7 +1173,7 @@ void dibujar_combate(void)
     DrawText(texto_tiempo, (int)(barra.x + barra.width / 2 - MeasureText(texto_tiempo, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
 
     //El retrato del heroe va despues de la barra: en la embestida sube y debe quedar encima de ella
-    dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255});
+    dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255}, &mascara_heroe);
     if (sacudida_heroe > 0.0f) DrawRectangleRec(marco_heroe, Fade(RED, 0.35f * sacudida_heroe / DURACION_SACUDIDA));
 
     //Los corazones del heroe debajo de su retrato
@@ -1629,6 +1672,12 @@ int main(void)
     ChangeDirectory(GetApplicationDirectory());
     ChangeDirectory("..");
 
+    //El rostro: el grafo se construye una vez, y la mascara del heroe genera su textura y su lienzo
+    //(tiene que ser despues de InitWindow, porque las texturas viven en la tarjeta de video)
+    rostro_iniciar_grafo();
+    rostro_imprimir_resumen();
+    rostro_crear(&mascara_heroe, 1);
+
     //Por defecto raylib cierra la ventana con ESC. Lo quitamos para que solo se salga con la opcion "Salir"
     SetExitKey(KEY_NULL);
 
@@ -1677,6 +1726,7 @@ int main(void)
     //Antes de salir liberamos la memoria de la pila (cada push hizo un malloc)
     pila_vaciar(&pila);
     detener_musica(); //si saliste con una cancion cargada, la liberamos
+    rostro_destruir(&mascara_heroe);
     CloseAudioDevice();
     CloseWindow();
     return 0;
