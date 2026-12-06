@@ -10,6 +10,8 @@
 #include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
 #include "nivel.h" //niveles leidos de .txt en una lista ligada
+#include "partitura.h" //partituras leidas de .txt (arreglo de notas por cancion)
+#include "partida.h" //resultados de cada nivel y el JSON para la base de datos
 
 //Constantes de la ventana
 #define ANCHO_VENTANA 1280
@@ -75,22 +77,7 @@ typedef struct Heroe
 
 //Pared, TipoPared y TipoAtaque ahora estan en nivel.h (los usa el lector de niveles)
 
-//Una nota: en que beat cae y donde aparece
-typedef struct NotaPartitura
-{
-    float beat;
-    Vector2 pos;
-} NotaPartitura;
-
-//La partitura de un nivel: sus notas y su cancion
-typedef struct Partitura
-{
-    const NotaPartitura *notas;
-    int num_notas;
-    float bpm; //beats por minuto
-    float desfase; //segundo donde cae el beat 0
-    const char *archivo_musica;
-} Partitura;
+//NotaPartitura y Partitura ahora estan en partitura.h
 
 //Un ataque del enemigo que baja hacia el heroe
 typedef struct Ataque
@@ -116,6 +103,7 @@ typedef struct Enemigo
     const Partitura *partitura;
     TipoAtaque tipo_ataque;
     int es_tutorial; //1 = antes de pelear se muestra el tutorial
+    int es_brujo; //1 = en el combate se ve la cara del brujo (el grafo)
 } Enemigo;
 
 //Una pantalla del tutorial
@@ -127,35 +115,6 @@ typedef struct PantallaTutorial
 } PantallaTutorial;
 
 
-//Partituras
-//Tutorial: 8 beats de preparacion y una nota cada 2 beats
-static const NotaPartitura NOTAS_TUTORIAL[] =
-{
-    {8.0f, {830, 360}}, {10.0f, {680, 360}}, {12.0f, {830, 360}}, {14.0f, {980, 360}},
-    {16.0f, {830, 210}}, {18.0f, {945, 230}}, {20.0f, {1029, 285}}, {22.0f, {1060, 360}},
-    {24.0f, {1029, 435}}, {26.0f, {945, 490}}, {28.0f, {830, 510}}, {30.0f, {715, 490}},
-    {32.0f, {631, 435}}, {34.0f, {600, 360}}, {36.0f, {631, 285}}, {38.0f, {715, 230}},
-    {40.0f, {830, 210}}, {42.0f, {945, 230}}, {44.0f, {1029, 285}}, {46.0f, {1060, 360}},
-    {48.0f, {1029, 435}}, {50.0f, {945, 490}}, {52.0f, {830, 510}}, {54.0f, {715, 490}},
-    {56.0f, {631, 435}}, {58.0f, {600, 360}}, {60.0f, {631, 285}}, {62.0f, {715, 230}}
-};
-
-static const Partitura PARTITURA_TUTORIAL =
-{
-    NOTAS_TUTORIAL,
-    sizeof(NOTAS_TUTORIAL) / sizeof(NOTAS_TUTORIAL[0]),
-    100.0f, //bpm
-    0.0f, //desfase
-    "assets/musica/tutorial.ogg"
-};
-
-//Busca la partitura por el nombre que trae el .txt del nivel.
-//Por ahora nivel1 y nivel2 usan la del tutorial (su cancion va en el siguiente commit)
-const Partitura *partitura_de(const char *nombre)
-{
-    if (strcmp(nombre, "tutorial") == 0) return &PARTITURA_TUTORIAL;
-    return &PARTITURA_TUTORIAL;
-}
 
 
 //Variables globales
@@ -252,6 +211,10 @@ static float marca_corte = 0.0f;
 static Rostro mascara_heroe;
 static float tiempo_expresion = 0.0f;
 
+//Cara del brujo (el mismo grafo con otra textura) y cuanto le dura su expresion
+static Rostro cara_brujo;
+static float tiempo_expresion_brujo = 0.0f;
+
 //Sacudida de los retratos al recibir golpe
 static float sacudida_enemigo = 0.0f;
 static float sacudida_heroe = 0.0f;
@@ -263,6 +226,14 @@ static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 #define NUM_OPCIONES 3
 static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Salir"};
 static int opcion_menu = 0;
+
+//Jugador y cronometro
+static char nombre_jugador[MAX_NOMBRE_JUGADOR + 1] = "";
+static int largo_nombre = 0;
+static int nombre_con_cinematica = 0; //1 = despues del nombre va la cinematica de inicio
+static float tiempo_partida = 0.0f; //segundos jugados (mapa y combate)
+static float tiempo_nivel = 0.0f; //segundos en el nivel actual
+static const char *archivo_partida = NULL; //ruta del JSON guardado (para mostrarla en el resultado)
 static int salir = 0; //1 = termina el ciclo principal
 
 
@@ -412,6 +383,9 @@ void empezar_musica(const char *archivo)
     musica_cargada = IsAudioDeviceReady() && IsMusicValid(musica_combate);
     musica_pausada = 0;
 
+    //Si se pudo leer el archivo pero no hay bocinas, se libera de una vez (si no, se quedaba la memoria)
+    if (!musica_cargada && IsMusicValid(musica_combate)) UnloadMusicStream(musica_combate);
+
     if (musica_cargada)
     {
         musica_combate.looping = false;
@@ -445,6 +419,8 @@ void iniciar_combate(Enemigo *enemigo)
     rostro_poner_expresion(&mascara_heroe, EXPRESION_SERIA);
     tiempo_expresion = 0.0f;
     rostro_dibujar_en_lienzo(&mascara_heroe, 0.0f);
+    rostro_poner_expresion(&cara_brujo, EXPRESION_SERIA);
+    tiempo_expresion_brujo = 0.0f;
     tiempo_tajo = -1.0f;
     marca_corte = 0.0f;
     sacudida_enemigo = 0.0f;
@@ -463,10 +439,53 @@ void mostrar_resultado(int gano, int con_puntos)
     pila_push(&pila, ESTADO_RESULTADO);
 }
 
+//Puntaje del combate (estas funciones las usan el resultado y el JSON)
+//perfecto 300, bien 100, fallo 0
+int calcular_puntaje(void)
+{
+    return perfectos * 300 + buenos * 100;
+}
+
+//Porcentaje del puntaje maximo
+float calcular_precision(void)
+{
+    int total = perfectos + buenos + fallos;
+    if (total == 0) return 0.0f;
+    return (float)calcular_puntaje() / (float)(total * 300) * 100.0f;
+}
+
+//S, A, B, C o D
+const char *calcular_calificacion(float precision)
+{
+    if (precision >= 95.0f) return "S";
+    if (precision >= 90.0f) return "A";
+    if (precision >= 80.0f) return "B";
+    if (precision >= 70.0f) return "C";
+    return "D";
+}
+
+//Guarda el resultado del nivel actual en la partida (para el JSON)
+void guardar_resultado_nivel(int gano)
+{
+    ResultadoNivel r;
+    snprintf(r.nivel_id, sizeof(r.nivel_id), "%s", nivel_actual->id);
+    r.perfectos = perfectos;
+    r.buenos = buenos;
+    r.fallos = fallos;
+    r.puntaje = calcular_puntaje();
+    r.precision = calcular_precision();
+    snprintf(r.calificacion, sizeof(r.calificacion), "%s", calcular_calificacion(r.precision));
+    r.tiempo_seg = tiempo_nivel;
+    r.completado = gano;
+    partida_agregar_nivel(r);
+}
+
 //Termino la cancion y el heroe sigue vivo: el enemigo desaparece
 void ganar_combate(void)
 {
     detener_musica();
+    guardar_resultado_nivel(1);
+    archivo_partida = NULL;
     enemigo_actual->vivo = 0;
     resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
@@ -479,6 +498,7 @@ void ganar_combate(void)
         pila_push(&pila, ESTADO_MENU);
         pila_push(&pila, ESTADO_CINEMATICA);
         cinematica_final = 1;
+        archivo_partida = partida_exportar(1, tiempo_partida); //termino la historia: se guarda la partida
     }
     mostrar_resultado(1, 1);
 }
@@ -487,6 +507,8 @@ void ganar_combate(void)
 void perder_combate(void)
 {
     detener_musica();
+    guardar_resultado_nivel(0);
+    archivo_partida = partida_exportar(0, tiempo_partida); //perdio: tambien se guarda (cuenta como derrota)
     resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
     pila_vaciar(&pila);
@@ -507,6 +529,7 @@ void avisar(const char *texto)
 void entrar_nivel(Nivel *n)
 {
     nivel_actual = n;
+    tiempo_nivel = 0.0f;
     heroe.pos = n->pos_heroe;
     caballero_reiniciar(&heroe.anim);
 
@@ -517,6 +540,7 @@ void entrar_nivel(Nivel *n)
     enemigo_nivel.vivo = 1;
     enemigo_nivel.partitura = partitura_de(n->cancion);
     enemigo_nivel.es_tutorial = n->es_tutorial;
+    enemigo_nivel.es_brujo = n->es_brujo;
     enemigo_nivel.tipo_ataque = n->ataque;
 
     for (int i = 0; i < MAX_POCIONES; i++) pocion_tomada[i] = 0;
@@ -561,6 +585,8 @@ void reiniciar_mundo(void)
     heroe.vida_medios = VIDA_MAX_MEDIOS;
     tutorial_visto = 0;
     juego_terminado = 0;
+    tiempo_partida = 0.0f;
+    partida_iniciar(nombre_jugador);
 
     camara.up = (Vector3){ 0.0f, 1.0f, 0.0f };
     camara.fovy = 14.0f;
@@ -652,6 +678,10 @@ void actualizar_exploracion(float dt)
         mostrar_resultado(0, 0);
         return;
     }
+
+    //El cronometro solo avanza jugando (en pausa, tutorial y resultado no se llama esta funcion)
+    tiempo_partida += dt;
+    tiempo_nivel += dt;
 
     if (IsKeyPressed(KEY_P))
     {
@@ -1007,6 +1037,15 @@ void dibujar_hud(float x0, float y0)
     dibujar_vidas(x0, y0, heroe.vida_medios);
 }
 
+//Nombre del jugador y el cronometro (mm:ss) arriba a la derecha
+void dibujar_cronometro(void)
+{
+    int minutos = (int)tiempo_partida / 60;
+    int segundos = (int)tiempo_partida % 60;
+    const char *texto = TextFormat("%s   %02d:%02d", nombre_jugador, minutos, segundos);
+    DrawText(texto, ANCHO_VENTANA - MeasureText(texto, 20) - 110, 12, 20, RAYWHITE); //a la izquierda de los FPS
+}
+
 //Dibuja el mapa: piso, paredes, objetos, heroe y enemigo
 void dibujar_exploracion(void)
 {
@@ -1081,6 +1120,7 @@ void dibujar_exploracion(void)
     }
 
     dibujar_hud(20.0f, 45.0f);
+    dibujar_cronometro();
 }
 
 
@@ -1109,6 +1149,14 @@ void cambiar_expresion_heroe(Expresion e, float duracion)
 {
     rostro_poner_expresion(&mascara_heroe, e);
     tiempo_expresion = duracion;
+}
+
+//Lo mismo para la cara del brujo (solo si el enemigo es el brujo)
+void cambiar_expresion_brujo(Expresion e, float duracion)
+{
+    if (enemigo_actual == NULL || !enemigo_actual->es_brujo) return;
+    rostro_poner_expresion(&cara_brujo, e);
+    tiempo_expresion_brujo = duracion;
 }
 
 //Cuanto sube el retrato del heroe en la embestida
@@ -1281,6 +1329,7 @@ void calificar_nota(int tipo)
         juicio_color = SKYBLUE;
         iniciar_tajo();
         cambiar_expresion_heroe(EXPRESION_FELIZ, 0.5f);
+        cambiar_expresion_brujo(EXPRESION_TRISTE, 0.6f);
     }
     else if (tipo == 1)
     {
@@ -1290,6 +1339,7 @@ void calificar_nota(int tipo)
         iniciar_tajo();
         lanzar_ataque_enemigo(1);
         cambiar_expresion_heroe(EXPRESION_ENOJADA, 0.5f);
+        cambiar_expresion_brujo(EXPRESION_ENOJADA, 0.6f);
     }
     else
     {
@@ -1297,6 +1347,7 @@ void calificar_nota(int tipo)
         juicio_texto = "FALLO";
         juicio_color = RED;
         lanzar_ataque_enemigo(2);
+        cambiar_expresion_brujo(EXPRESION_FELIZ, 0.8f); //el brujo se rie cuando fallas
     }
 
     juicio_pos = nota_de(nota_actual)->pos;
@@ -1341,6 +1392,9 @@ void actualizar_combate(float dt)
         return;
     }
 
+    tiempo_partida += dt;
+    tiempo_nivel += dt;
+
     if (musica_cargada)
     {
         UpdateMusicStream(musica_combate);
@@ -1357,6 +1411,14 @@ void actualizar_combate(float dt)
     else
     {
         tiempo_combate += dt;
+
+        //Sin cancion: se gana 2 segundos despues de la ultima nota
+        float fin = total_notas() > 0 ? tiempo_de_nota(total_notas() - 1) + 2.0f : 5.0f;
+        if (tiempo_combate > fin)
+        {
+            ganar_combate();
+            return;
+        }
     }
 
     revisar_clic();
@@ -1370,6 +1432,17 @@ void actualizar_combate(float dt)
     }
     rostro_actualizar(&mascara_heroe, dt);
     rostro_dibujar_en_lienzo(&mascara_heroe, sinf(tiempo_combate * 1.5f) * 12.0f);
+
+    if (enemigo_actual->es_brujo)
+    {
+        if (tiempo_expresion_brujo > 0.0f)
+        {
+            tiempo_expresion_brujo -= dt;
+            if (tiempo_expresion_brujo <= 0.0f) rostro_poner_expresion(&cara_brujo, EXPRESION_SERIA);
+        }
+        rostro_actualizar(&cara_brujo, dt);
+        rostro_dibujar_en_lienzo(&cara_brujo, sinf(tiempo_combate * 1.1f) * 15.0f);
+    }
 
     //Notas que ya pasaron sin clic cuentan como fallo
     while (nota_actual < total_notas() && tiempo_combate > tiempo_de_nota(nota_actual) + VENTANA_BIEN)
@@ -1551,7 +1624,7 @@ void dibujar_combate(void)
     marco_heroe.y += desplazamiento_heroe();
     if (sacudida_enemigo > 0.0f) marco_enemigo.x += sinf(sacudida_enemigo * 80.0f) * 8.0f * (sacudida_enemigo / DURACION_SACUDIDA);
     if (sacudida_heroe > 0.0f) marco_heroe.x += sinf(sacudida_heroe * 80.0f) * 8.0f * (sacudida_heroe / DURACION_SACUDIDA);
-    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color, NULL);
+    dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color, enemigo_actual->es_brujo ? &cara_brujo : NULL);
 
     if (sacudida_enemigo > 0.0f) DrawRectangleRec(marco_enemigo, Fade(RED, 0.35f * sacudida_enemigo / DURACION_SACUDIDA));
 
@@ -1572,6 +1645,7 @@ void dibujar_combate(void)
     if (sacudida_heroe > 0.0f) DrawRectangleRec(marco_heroe, Fade(RED, 0.35f * sacudida_heroe / DURACION_SACUDIDA));
 
     dibujar_hud(90.0f, 635.0f);
+    dibujar_cronometro();
 
     dibujar_ataques_enemigo();
     dibujar_tajo();
@@ -1758,29 +1832,6 @@ void dibujar_tutorial(void)
 
 
 //Estado: RESULTADO
-//perfecto 300, bien 100, fallo 0
-int calcular_puntaje(void)
-{
-    return perfectos * 300 + buenos * 100;
-}
-
-//Porcentaje del puntaje maximo
-float calcular_precision(void)
-{
-    int total = perfectos + buenos + fallos;
-    if (total == 0) return 0.0f;
-    return (float)calcular_puntaje() / (float)(total * 300) * 100.0f;
-}
-
-//S, A, B, C o D
-const char *calcular_calificacion(float precision)
-{
-    if (precision >= 95.0f) return "S";
-    if (precision >= 90.0f) return "A";
-    if (precision >= 80.0f) return "B";
-    if (precision >= 70.0f) return "C";
-    return "D";
-}
 
 //Se cierra con clic despues de 1 segundo
 void actualizar_resultado(float dt)
@@ -1843,6 +1894,12 @@ void dibujar_resultado(void)
         }
     }
 
+    if (archivo_partida != NULL && tiempo_resultado >= 1.0f)
+    {
+        const char *guardado = TextFormat("Partida guardada en %s", archivo_partida);
+        DrawText(guardado, ANCHO_VENTANA / 2 - MeasureText(guardado, 18) / 2, 560, 18, LIGHTGRAY);
+    }
+
     if (tiempo_resultado >= 1.0f)
     {
         const char *ayuda = resultado_gano ? "Enter: continuar" : "Enter: volver al menu";
@@ -1887,15 +1944,11 @@ Rectangle rect_opcion(int i)
 //Que hace cada opcion
 void elegir_opcion(int opcion)
 {
-    if (opcion == 0)
-    {
-        pila_push(&pila, ESTADO_CINEMATICA);
-    }
-    else if (opcion == 1)
+    if (opcion == 0 || opcion == 1)
     {
         if (primer_nivel == NULL) return; //no se pudieron leer los niveles
-        reiniciar_mundo();
-        pila_push(&pila, ESTADO_EXPLORACION);
+        nombre_con_cinematica = (opcion == 0); //"Jugar" se salta la cinematica
+        pila_push(&pila, ESTADO_NOMBRE);
     }
     else
     {
@@ -1969,6 +2022,63 @@ void dibujar_menu(void)
 }
 
 
+//Estado: NOMBRE
+//Escribir el nombre: letras, numeros, espacio, - y _ (asi el JSON no necesita escapar nada)
+void actualizar_nombre(void)
+{
+    int c = GetCharPressed(); //regresa las teclas escritas en este frame, una por una
+    while (c > 0)
+    {
+        int valido = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_';
+        if (valido && largo_nombre < MAX_NOMBRE_JUGADOR && !(c == ' ' && largo_nombre == 0))
+        {
+            nombre_jugador[largo_nombre++] = (char)c;
+            nombre_jugador[largo_nombre] = '\0';
+        }
+        c = GetCharPressed();
+    }
+
+    if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && largo_nombre > 0)
+    {
+        nombre_jugador[--largo_nombre] = '\0';
+    }
+
+    if (IsKeyPressed(KEY_ESCAPE))
+    {
+        pila_pop(&pila); //regresa al menu
+        return;
+    }
+
+    //Enter: quita los espacios del final y empieza la partida
+    while (largo_nombre > 0 && nombre_jugador[largo_nombre - 1] == ' ') nombre_jugador[--largo_nombre] = '\0';
+    if (IsKeyPressed(KEY_ENTER) && largo_nombre > 0)
+    {
+        pila_pop(&pila);
+        reiniciar_mundo();
+        pila_push(&pila, ESTADO_EXPLORACION);
+        if (nombre_con_cinematica) pila_push(&pila, ESTADO_CINEMATICA); //la cinematica encima del mapa
+    }
+}
+
+void dibujar_nombre(void)
+{
+    DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
+    const char *titulo = "Como te llamas, heroe?";
+    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 44) / 2, 200, 44, RAYWHITE);
+
+    Rectangle caja = {ANCHO_VENTANA / 2.0f - 260, 300, 520, 70};
+    DrawRectangleRec(caja, (Color){20, 12, 28, 255});
+    DrawRectangleLinesEx(caja, 3, PINK);
+    int ancho = MeasureText(nombre_jugador, 40);
+    DrawText(nombre_jugador, (int)caja.x + 20, (int)caja.y + 15, 40, RAYWHITE);
+    if (((int)(GetTime() * 2)) % 2 == 0) DrawText("_", (int)caja.x + 24 + ancho, (int)caja.y + 15, 40, PINK); //cursor que parpadea
+
+    DrawText(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja.x + caja.width) - 70, (int)(caja.y + caja.height) + 8, 18, GRAY);
+    const char *ayuda = "Enter: empezar   Esc: regresar";
+    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 22) / 2, 440, 22, GRAY);
+}
+
+
 //Estado: CINEMATICA
 void actualizar_cinematica(void)
 {
@@ -1988,7 +2098,7 @@ void dibujar_cinematica(void)
     const char *aviso = cinematica_final ? "Aqui ira la cinematica final" : "Aqui ira la cinematica";
     DrawText(aviso, ANCHO_VENTANA / 2 - MeasureText(aviso, 40) / 2, 320, 40, RAYWHITE);
 
-    const char *ayuda = "Enter: regresar al menu";
+    const char *ayuda = cinematica_final ? "Enter: regresar al menu" : "Enter: continuar";
     DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 20) / 2, 380, 20, GRAY);
 }
 
@@ -2004,6 +2114,7 @@ void dibujar_estado(Estado estado)
         case ESTADO_COMBATE: dibujar_combate(); break;
         case ESTADO_TUTORIAL: dibujar_tutorial(); break;
         case ESTADO_RESULTADO: dibujar_resultado(); break;
+        case ESTADO_NOMBRE: dibujar_nombre(); break;
         case ESTADO_PAUSA:
             dibujar_estado(pila_debajo(&pila));
             dibujar_pausa();
@@ -2029,6 +2140,7 @@ int main(void)
     rostro_iniciar_grafo();
     rostro_imprimir_resumen();
     rostro_crear(&mascara_heroe, 1);
+    rostro_crear(&cara_brujo, 0); //la cara del brujo: mismo grafo, textura gris azulada
     caballero_cargar();
     cargar_texturas_mapa();
 
@@ -2063,6 +2175,7 @@ int main(void)
             case ESTADO_COMBATE: actualizar_combate(dt); break;
             case ESTADO_TUTORIAL: actualizar_tutorial(dt); break;
             case ESTADO_RESULTADO: actualizar_resultado(dt); break;
+            case ESTADO_NOMBRE: actualizar_nombre(); break;
             default: break;
         }
 
@@ -2081,6 +2194,8 @@ int main(void)
     pila_vaciar(&pila);
     detener_musica();
     rostro_destruir(&mascara_heroe);
+    rostro_destruir(&cara_brujo);
+    partituras_liberar();
     caballero_descargar();
     descargar_texturas_mapa();
     niveles_liberar(primer_nivel);

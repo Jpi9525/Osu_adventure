@@ -23,7 +23,8 @@ typedef enum Estado
     ESTADO_PAUSA,
     ESTADO_COMBATE,
     ESTADO_TUTORIAL,
-    ESTADO_RESULTADO
+    ESTADO_RESULTADO,
+    ESTADO_NOMBRE //escribir el nombre del jugador antes de empezar
 } Estado;
 
 //Cada nodo guarda un estado y apunta al nodo que esta debajo
