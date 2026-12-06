@@ -185,6 +185,12 @@ static float tiempo_tutorial = 0.0f; //segundos en la pantalla actual (para las 
 static Enemigo *enemigo_tutorial = NULL; //contra quien peleamos al terminar el tutorial
 static int tutorial_visto = 0; //1 = ya se mostro en esta partida y no se repite
 
+//Variables de la pantalla de resultado (victoria o derrota)
+static int resultado_gano = 0; //1 = victoria, 0 = derrota
+static int resultado_con_puntos = 0; //1 = venimos de un combate y hay puntos que mostrar
+static const char *resultado_enemigo = NULL; //nombre del enemigo del combate
+static float tiempo_resultado = 0.0f; //segundos desde que aparecio la pantalla (para las animaciones)
+
 //El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
@@ -280,22 +286,37 @@ void iniciar_combate(Enemigo *enemigo)
     pila_push(&pila, ESTADO_COMBATE);
 }
 
-//Ganamos (la cancion termino y seguimos vivos): el enemigo desaparece del mapa y regresamos con un pop
+//Mete la pantalla de resultado encima de lo que haya en la pila.
+//Al cerrarla se hace pop y aparece lo de abajo: el mapa si ganamos, el menu si perdimos
+void mostrar_resultado(int gano, int con_puntos)
+{
+    resultado_gano = gano;
+    resultado_con_puntos = con_puntos;
+    tiempo_resultado = 0.0f;
+    pila_push(&pila, ESTADO_RESULTADO);
+}
+
+//Ganamos (la cancion termino y seguimos vivos): el enemigo desaparece del mapa,
+//quitamos el COMBATE y encima de la exploracion mostramos la VICTORIA
 void ganar_combate(void)
 {
     detener_musica();
     enemigo_actual->vivo = 0; //como es un puntero, esto cambia al enemigo original del mapa
+    resultado_enemigo = enemigo_actual->nombre; //lo guardamos antes de soltar el puntero
     enemigo_actual = NULL;
-    pila_pop(&pila);
+    pila_pop(&pila); //sale COMBATE
+    mostrar_resultado(1, 1); //entra RESULTADO encima de EXPLORACION
 }
 
-//Perdimos: igual que en la exploracion, vaciamos la pila y regresamos al menu
+//Perdimos: vaciamos la pila, dejamos el MENU y encima la DERROTA
 void perder_combate(void)
 {
     detener_musica();
+    resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
     pila_vaciar(&pila);
     pila_push(&pila, ESTADO_MENU);
+    mostrar_resultado(0, 1); //entra RESULTADO encima del MENU
 }
 
 
@@ -343,11 +364,12 @@ void actualizar_exploracion(float dt)
         heroe.vida_medios++;
     }
 
-    //Si se queda sin vida regresa al menu principal (vaciamos la pila y dejamos solo el MENU)
+    //Si se queda sin vida: vaciamos la pila, dejamos el MENU y encima la DERROTA (sin puntos, no fue combate)
     if (heroe.vida_medios <= 0)
     {
         pila_vaciar(&pila);
         pila_push(&pila, ESTADO_MENU);
+        mostrar_resultado(0, 0);
         return;
     }
 
@@ -991,6 +1013,107 @@ void dibujar_tutorial(void)
 }
 
 
+//Estado: RESULTADO
+//La pantalla de VICTORIA o DERROTA. Si venimos de un combate muestra los puntos.
+//Los puntos se calculan igual que en la base de datos: perfecto 300, bien 100, fallo 0
+
+int calcular_puntaje(void)
+{
+    return perfectos * 300 + buenos * 100;
+}
+
+//Precision en porcentaje: los puntos que hiciste entre los que pudiste hacer si todo fuera perfecto
+float calcular_precision(void)
+{
+    int total = perfectos + buenos + fallos;
+    if (total == 0) return 0.0f; //sin notas no dividimos entre 0
+    return (float)calcular_puntaje() / (float)(total * 300) * 100.0f;
+}
+
+//La letra segun la precision (la misma tabla que en la base de datos)
+const char *calcular_calificacion(float precision)
+{
+    if (precision >= 95.0f) return "S";
+    if (precision >= 90.0f) return "A";
+    if (precision >= 80.0f) return "B";
+    if (precision >= 70.0f) return "C";
+    return "D";
+}
+
+void actualizar_resultado(float dt)
+{
+    tiempo_resultado += dt;
+
+    //Esperamos 1 segundo antes de aceptar Enter o clic. Si no, el ultimo clic que diste en el combate
+    //(o uno justo despues) cerraria la pantalla antes de que alcances a verla
+    if (tiempo_resultado < 1.0f) return;
+
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+    {
+        pila_pop(&pila); //queda arriba lo de abajo: EXPLORACION si ganamos, MENU si perdimos
+    }
+}
+
+//Dibuja un renglon de la tabla de puntos. 'aparece' es el segundo en que empieza a verse
+void dibujar_renglon(const char *nombre, const char *valor, Color color, float y, float aparece)
+{
+    float alpha = (tiempo_resultado - aparece) / 0.3f; //tarda 0.3 s en aparecer
+    if (alpha <= 0.0f) return;
+    if (alpha > 1.0f) alpha = 1.0f;
+
+    DrawText(nombre, 420, (int)y, 30, Fade(LIGHTGRAY, alpha));
+    DrawText(valor, 760 - MeasureText(valor, 30), (int)y, 30, Fade(color, alpha)); //alineado a la derecha
+}
+
+void dibujar_resultado(void)
+{
+    DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
+
+    //Titulo: aparece y "cae" un poco en 0.5 s
+    float t = tiempo_resultado / 0.5f;
+    if (t > 1.0f) t = 1.0f;
+    const char *titulo = resultado_gano ? "VICTORIA" : "DERROTA";
+    Color color_titulo = resultado_gano ? SKYBLUE : RED;
+    int y_titulo = (int)(60 + 30 * t); //baja de 60 a 90
+    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 80) / 2, y_titulo, 80, Fade(color_titulo, t));
+
+    //Subtitulo
+    const char *sub;
+    if (!resultado_con_puntos) sub = "Te quedaste sin corazones";
+    else if (resultado_gano) sub = TextFormat("Derrotaste a %s", resultado_enemigo);
+    else sub = TextFormat("%s te derroto", resultado_enemigo);
+    DrawText(sub, ANCHO_VENTANA / 2 - MeasureText(sub, 28) / 2, 190, 28, Fade(RAYWHITE, t));
+
+    //Los puntos del combate: cada renglon aparece 0.25 s despues del anterior
+    if (resultado_con_puntos)
+    {
+        float precision = calcular_precision();
+        dibujar_renglon("Perfectos", TextFormat("%d", perfectos), SKYBLUE, 270, 0.6f);
+        dibujar_renglon("Bien", TextFormat("%d", buenos), GREEN, 315, 0.85f);
+        dibujar_renglon("Fallos", TextFormat("%d", fallos), RED, 360, 1.1f);
+        dibujar_renglon("Puntaje", TextFormat("%d", calcular_puntaje()), PINK, 425, 1.35f);
+        dibujar_renglon("Precision", TextFormat("%.1f%%", precision), PINK, 470, 1.6f); //%% imprime un %
+
+        //La calificacion grande a la derecha, al final de todo
+        float a = (tiempo_resultado - 1.9f) / 0.3f;
+        if (a > 0.0f)
+        {
+            if (a > 1.0f) a = 1.0f;
+            const char *letra = calcular_calificacion(precision);
+            DrawText("Calificacion", 880 - MeasureText("Calificacion", 24) / 2, 275, 24, Fade(LIGHTGRAY, a));
+            DrawText(letra, 880 - MeasureText(letra, 160) / 2, 310, 160, Fade(PINK, a));
+        }
+    }
+
+    //Instrucciones (solo cuando ya se puede cerrar)
+    if (tiempo_resultado >= 1.0f)
+    {
+        const char *ayuda = resultado_gano ? "Enter: continuar" : "Enter: volver al menu";
+        DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 24) / 2, 600, 24, GRAY);
+    }
+}
+
+
 //Estado: PAUSA
 
 void actualizar_pausa(void)
@@ -1146,6 +1269,7 @@ void dibujar_estado(Estado estado)
         case ESTADO_EXPLORACION: dibujar_exploracion(); break;
         case ESTADO_COMBATE: dibujar_combate(); break;
         case ESTADO_TUTORIAL: dibujar_tutorial(); break;
+        case ESTADO_RESULTADO: dibujar_resultado(); break;
         case ESTADO_PAUSA:
             //Primero dibujamos el estado de abajo (congelado) y despues el aviso de pausa encima
             dibujar_estado(pila_debajo(&pila));
@@ -1200,6 +1324,7 @@ int main(void)
             case ESTADO_PAUSA: actualizar_pausa(); break;
             case ESTADO_COMBATE: actualizar_combate(dt); break;
             case ESTADO_TUTORIAL: actualizar_tutorial(dt); break;
+            case ESTADO_RESULTADO: actualizar_resultado(dt); break;
             default: break; //los demas estados todavia no tienen funcion
         }
 

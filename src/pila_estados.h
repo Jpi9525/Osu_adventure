@@ -22,7 +22,8 @@ typedef enum Estado
     ESTADO_EXPLORACION,
     ESTADO_PAUSA,
     ESTADO_COMBATE,
-    ESTADO_TUTORIAL
+    ESTADO_TUTORIAL,
+    ESTADO_RESULTADO
 } Estado;
 
 //Cada nodo guarda un estado y apunta al nodo que esta debajo
