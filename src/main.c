@@ -23,7 +23,19 @@
 //Ventanas de tiempo para calificar un clic: que tan lejos del golpe exacto fue, antes o despues
 #define VENTANA_PERFECTO 0.08f //a menos de 0.08 s del golpe: perfecto, no quita vida
 #define VENTANA_BIEN 0.18f //a menos de 0.18 s: bien, quita medio corazon. Mas lejos es fallo y quita uno completo
-#define DURACION_JUICIO 0.6f //cuanto tiempo se ve el texto "PERFECTO", "BIEN" o "FALLO"
+#define DURACION_JUICIO 0.6f
+
+//Constantes de los ataques
+#define MAX_ATAQUES 16 //cuantos ataques del enemigo pueden estar volando al mismo tiempo
+
+//El espadazo del heroe: sube (embestida), corta en arco y regresa
+#define TAJO_SUBIDA 0.12f //segundos que tarda en subir
+#define TAJO_CORTE 0.12f //segundos que dura el arco de la espada
+#define TAJO_REGRESO 0.16f //segundos que tarda en bajar
+#define TAJO_ALTURA 120.0f //cuantos pixeles sube el retrato del heroe
+#define LARGO_ESPADA 130.0f
+#define ANGULO_TAJO 60.0f //la espada gira de -60 a +60 grados (0 = apuntando hacia arriba)
+#define DURACION_SACUDIDA 0.25f //cuanto tiempo tiembla un retrato al recibir un golpe //cuanto tiempo se ve el texto "PERFECTO", "BIEN" o "FALLO"
 
 
 //Estructuras
@@ -60,6 +72,27 @@ typedef struct Partitura
     const char *archivo_musica; //ruta de la cancion (desde la carpeta del proyecto)
 } Partitura;
 
+//Cada enemigo ataca distinto (se guarda en el enemigo y lo usa el combate)
+typedef enum TipoAtaque
+{
+    ATAQUE_LANZA, //Guardia novato: una lanza lenta que se ve venir
+    ATAQUE_BALLESTA, //Guardia: dos flechas rapidas, una tras otra
+    ATAQUE_ORBE //Brujo: un orbe que zigzaguea, despues de cargarlo un momento
+} TipoAtaque;
+
+//Un ataque del enemigo que baja hacia el heroe. Cuando choca con su cara le quita vida
+typedef struct Ataque
+{
+    TipoAtaque tipo;
+    Vector2 inicio; //desde donde salio
+    Vector2 pos; //donde va ahorita
+    float velocidad; //pixeles por segundo
+    float t; //segundos que lleva volando
+    float espera; //segundos antes de salir (la segunda flecha y la carga del orbe esperan)
+    int dano_medios; //cuanta vida le quita al heroe al chocar
+    int activo; //1 = esta en uso, 0 = esta casilla del arreglo esta libre
+} Ataque;
+
 //Un enemigo en el mapa. Cuando el heroe lo toca empieza el combate
 typedef struct Enemigo
 {
@@ -69,6 +102,7 @@ typedef struct Enemigo
     Color color;
     int vivo; //1 = sigue en el mapa, 0 = ya lo vencimos y desaparece
     const Partitura *partitura; //las notas que salen al pelear contra el (cada nivel tiene la suya)
+    TipoAtaque tipo_ataque; //como ataca cuando fallas
     int es_tutorial; //1 = antes de pelear se muestra el tutorial
 } Enemigo;
 
@@ -191,6 +225,26 @@ static int resultado_con_puntos = 0; //1 = venimos de un combate y hay puntos qu
 static const char *resultado_enemigo = NULL; //nombre del enemigo del combate
 static float tiempo_resultado = 0.0f; //segundos desde que aparecio la pantalla (para las animaciones)
 
+//Los marcos de los retratos y el centro y radio de cada cara (los usan los ataques para chocar)
+static const Rectangle MARCO_ENEMIGO = {40, 40, 320, 300};
+static const Rectangle MARCO_HEROE = {90, 430, 220, 190};
+static const Vector2 CARA_ENEMIGO = {200, 180}; //centro del marco, 10 px mas arriba (igual que en dibujar_retrato)
+static const float RADIO_CARA_ENEMIGO = 96.0f; //0.32 * alto del marco
+static const Vector2 CARA_HEROE = {200, 515};
+static const float RADIO_CARA_HEROE = 60.0f;
+
+//Los ataques del enemigo que estan volando. Es un arreglo fijo: cada ataque nuevo usa una casilla
+//libre y al chocar la libera (asi no hacemos malloc y free varias veces por segundo)
+static Ataque ataques[MAX_ATAQUES];
+
+//El espadazo del heroe (solo puede haber uno a la vez, asi que basta con su tiempo)
+static float tiempo_tajo = -1.0f; //segundos desde que empezo; negativo = no hay tajo
+static int tajo_pego = 0; //1 = la espada ya toco al enemigo en este tajo (para no pegar dos veces)
+static float marca_corte = 0.0f; //segundos que le quedan a la marca del corte sobre la cara del enemigo
+
+static float sacudida_enemigo = 0.0f; //segundos que le quedan temblando al retrato del enemigo
+static float sacudida_heroe = 0.0f;
+
 //El area donde aparecen los circulos (la usan actualizar y dibujar, por eso es global)
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
@@ -281,6 +335,13 @@ void iniciar_combate(Enemigo *enemigo)
     buenos = 0;
     fallos = 0;
     juicio_texto = NULL;
+
+    //Ningun ataque volando y nadie temblando
+    for (int i = 0; i < MAX_ATAQUES; i++) ataques[i].activo = 0;
+    tiempo_tajo = -1.0f;
+    marca_corte = 0.0f;
+    sacudida_enemigo = 0.0f;
+    sacudida_heroe = 0.0f;
     empezar_musica(enemigo->partitura->archivo_musica);
 
     pila_push(&pila, ESTADO_COMBATE);
@@ -340,6 +401,7 @@ void reiniciar_mundo(void)
     enemigo_prueba.vivo = 1;
     enemigo_prueba.partitura = &PARTITURA_TUTORIAL;
     enemigo_prueba.es_tutorial = 1;
+    enemigo_prueba.tipo_ataque = ATAQUE_LANZA; //el del tutorial ataca lento
     tutorial_visto = 0; //en cada partida nueva se vuelve a mostrar (se puede saltar con S)
 
     //Camara isometrica: en diagonal, arriba del heroe, con proyeccion ortografica
@@ -579,8 +641,174 @@ float tiempo_de_nota(int n)
     return p->desfase + nota_de(n)->beat * (60.0f / p->bpm); //beats a segundos: cada beat dura 60 / BPM
 }
 
-//Califica la nota actual, quita la vida que toque y pasa a la siguiente
+//Cuanto se ha movido el retrato del heroe por la embestida (0 = en su lugar, -TAJO_ALTURA = arriba)
+float desplazamiento_heroe(void)
+{
+    if (tiempo_tajo < 0.0f) return 0.0f;
+
+    if (tiempo_tajo < TAJO_SUBIDA) //subiendo
+    {
+        return -TAJO_ALTURA * (tiempo_tajo / TAJO_SUBIDA);
+    }
+    if (tiempo_tajo < TAJO_SUBIDA + TAJO_CORTE) //arriba, cortando
+    {
+        return -TAJO_ALTURA;
+    }
+    float t = (tiempo_tajo - TAJO_SUBIDA - TAJO_CORTE) / TAJO_REGRESO; //bajando: de 0 a 1
+    if (t > 1.0f) t = 1.0f;
+    return -TAJO_ALTURA * (1.0f - t);
+}
+
+//El centro de la cara del heroe ahora mismo (sube con la embestida)
+Vector2 cara_heroe_actual(void)
+{
+    return (Vector2){CARA_HEROE.x, CARA_HEROE.y + desplazamiento_heroe()};
+}
+
+//Angulo de la espada en grados: gira de -60 a +60 mientras dura el corte
+float angulo_espada(void)
+{
+    float t = (tiempo_tajo - TAJO_SUBIDA) / TAJO_CORTE; //de 0 a 1 durante el corte
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return -ANGULO_TAJO + 2.0f * ANGULO_TAJO * t;
+}
+
+//La espada sale de arriba de la cabeza del heroe (su "mano")
+Vector2 mano_heroe(void)
+{
+    Vector2 cara = cara_heroe_actual();
+    return (Vector2){cara.x, cara.y - RADIO_CARA_HEROE};
+}
+
+//La punta de la espada: desde la mano, LARGO_ESPADA pixeles en la direccion del angulo.
+//Con angulo 0 apunta hacia arriba, por eso x usa seno y y usa -coseno
+Vector2 punta_espada(void)
+{
+    Vector2 mano = mano_heroe();
+    float a = angulo_espada() * DEG2RAD; //raylib trae DEG2RAD = PI / 180
+    return (Vector2){mano.x + sinf(a) * LARGO_ESPADA, mano.y - cosf(a) * LARGO_ESPADA};
+}
+
+//Empieza un espadazo (si ya habia uno, vuelve a empezar)
+void iniciar_tajo(void)
+{
+    tiempo_tajo = 0.0f;
+    tajo_pego = 0;
+}
+
+//Lanza el ataque propio del enemigo actual. Busca casillas libres en el arreglo
+void lanzar_ataque_enemigo(int dano_medios)
+{
+    TipoAtaque tipo = enemigo_actual->tipo_ataque;
+
+    //La ballesta son dos flechas: el dano se reparte entre las dos (2 = 1 + 1, 1 = 1 + 0)
+    int cuantos = (tipo == ATAQUE_BALLESTA) ? 2 : 1;
+
+    for (int n = 0; n < cuantos; n++)
+    {
+        int libre = -1;
+        for (int i = 0; i < MAX_ATAQUES; i++)
+        {
+            if (!ataques[i].activo) { libre = i; break; }
+        }
+
+        int dano = dano_medios;
+        if (tipo == ATAQUE_BALLESTA) dano = (n == 0) ? (dano_medios + 1) / 2 : dano_medios / 2;
+
+        //Si no hubo casilla libre el ataque no se ve, pero el dano no se pierde
+        if (libre == -1)
+        {
+            heroe.vida_medios -= dano;
+            continue;
+        }
+
+        Ataque *a = &ataques[libre];
+        a->tipo = tipo;
+        a->inicio = (Vector2){CARA_ENEMIGO.x, CARA_ENEMIGO.y + RADIO_CARA_ENEMIGO * 0.5f};
+        a->pos = a->inicio;
+        a->t = 0.0f;
+        a->dano_medios = dano;
+        a->activo = 1;
+
+        if (tipo == ATAQUE_LANZA)
+        {
+            a->velocidad = 450.0f; //lenta, para que se vea venir
+            a->espera = 0.0f;
+        }
+        else if (tipo == ATAQUE_BALLESTA)
+        {
+            a->velocidad = 900.0f; //rapidas
+            a->espera = 0.12f * n; //la segunda sale 0.12 s despues
+        }
+        else
+        {
+            a->velocidad = 380.0f;
+            a->espera = 0.25f; //el brujo lo carga antes de lanzarlo
+        }
+    }
+}
+
+//Mueve el espadazo y los ataques del enemigo, y revisa sus colisiones
+void actualizar_ataques(float dt)
+{
+    //El espadazo del heroe
+    if (tiempo_tajo >= 0.0f)
+    {
+        tiempo_tajo += dt;
+
+        //Mientras corta, revisamos si la punta de la espada toco la cara del enemigo (punto contra circulo)
+        int cortando = tiempo_tajo >= TAJO_SUBIDA && tiempo_tajo <= TAJO_SUBIDA + TAJO_CORTE;
+        if (cortando && !tajo_pego && CheckCollisionPointCircle(punta_espada(), CARA_ENEMIGO, RADIO_CARA_ENEMIGO))
+        {
+            tajo_pego = 1;
+            sacudida_enemigo = DURACION_SACUDIDA;
+            marca_corte = 0.35f;
+        }
+
+        if (tiempo_tajo > TAJO_SUBIDA + TAJO_CORTE + TAJO_REGRESO) tiempo_tajo = -1.0f; //termino
+    }
+
+    //Los ataques del enemigo
+    Vector2 cara_heroe = cara_heroe_actual();
+    for (int i = 0; i < MAX_ATAQUES; i++)
+    {
+        Ataque *a = &ataques[i]; //puntero a la casilla para no escribir ataques[i] cada vez
+        if (!a->activo) continue;
+
+        if (a->espera > 0.0f) //todavia no sale
+        {
+            a->espera -= dt;
+            continue;
+        }
+
+        a->t += dt;
+        a->pos.y = a->inicio.y + a->velocidad * a->t; //todos bajan en linea recta...
+        a->pos.x = a->inicio.x;
+        if (a->tipo == ATAQUE_ORBE)
+        {
+            a->pos.x += sinf(a->t * 12.0f) * 40.0f; //...menos el orbe, que zigzaguea con un seno
+        }
+
+        //Colision circulo contra circulo: la punta del ataque contra la cara del heroe
+        float radio = (a->tipo == ATAQUE_ORBE) ? 14.0f : 6.0f;
+        if (CheckCollisionCircles(a->pos, radio, cara_heroe, RADIO_CARA_HEROE))
+        {
+            a->activo = 0; //libera la casilla
+            sacudida_heroe = DURACION_SACUDIDA;
+            heroe.vida_medios -= a->dano_medios; //la vida se quita cuando el ataque LLEGA
+        }
+    }
+
+    //Los tiempos de temblor y de la marca van bajando hasta 0
+    if (sacudida_enemigo > 0.0f) sacudida_enemigo -= dt;
+    if (sacudida_heroe > 0.0f) sacudida_heroe -= dt;
+    if (marca_corte > 0.0f) marca_corte -= dt;
+}
+
+//Califica la nota actual, lanza el ataque que toque y pasa a la siguiente
 //tipo: 0 = perfecto, 1 = bien, 2 = fallo
+//La vida no se quita aqui: la quita el ataque del enemigo cuando choca con el heroe
 void calificar_nota(int tipo)
 {
     if (tipo == 0)
@@ -588,20 +816,22 @@ void calificar_nota(int tipo)
         perfectos++;
         juicio_texto = "PERFECTO";
         juicio_color = SKYBLUE;
+        iniciar_tajo(); //el heroe da un espadazo
     }
     else if (tipo == 1)
     {
         buenos++;
-        heroe.vida_medios -= 1; //medio corazon
         juicio_texto = "BIEN";
         juicio_color = GREEN;
+        iniciar_tajo(); //el heroe da un espadazo...
+        lanzar_ataque_enemigo(1); //...pero el enemigo tambien le pega: medio corazon
     }
     else
     {
         fallos++;
-        heroe.vida_medios -= 2; //un corazon completo
         juicio_texto = "FALLO";
         juicio_color = RED;
+        lanzar_ataque_enemigo(2); //solo ataca el enemigo: un corazon completo
     }
 
     //Guardamos donde y cuando, para que el texto salga encima de esa nota y luego desaparezca
@@ -677,6 +907,9 @@ void actualizar_combate(float dt)
     //Primero el clic y luego las notas vencidas, asi si picaste justo a tiempo en este cuadro cuenta el clic
     revisar_clic();
 
+    //El espadazo y los ataques avanzan y chocan (en la pausa no se llama esta funcion, asi que se congelan)
+    actualizar_ataques(dt);
+
     //Si a la nota actual ya se le paso su golpe por mas de VENTANA_BIEN y nadie la pico, es fallo.
     //Es un while porque en un cuadro muy lento podrian vencerse dos notas a la vez.
     //nota_actual < total_notas() va primero para nunca salirnos del arreglo
@@ -689,6 +922,92 @@ void actualizar_combate(float dt)
     if (heroe.vida_medios <= 0)
     {
         perder_combate();
+    }
+}
+
+//Dibuja la espada del heroe y la marca del corte sobre el enemigo
+void dibujar_tajo(void)
+{
+    //La marca del corte: una linea diagonal sobre la cara del enemigo que se desvanece
+    if (marca_corte > 0.0f)
+    {
+        float alpha = marca_corte / 0.35f;
+        Vector2 desde = {CARA_ENEMIGO.x - 70, CARA_ENEMIGO.y - 55};
+        Vector2 hasta = {CARA_ENEMIGO.x + 70, CARA_ENEMIGO.y + 55};
+        DrawLineEx(desde, hasta, 8, Fade(RED, alpha)); //la herida
+        DrawLineEx(desde, hasta, 3, Fade(RAYWHITE, alpha)); //el brillo del filo
+    }
+
+    //La espada solo se ve mientras sube y corta (al regresar ya la guardo)
+    if (tiempo_tajo < 0.0f || tiempo_tajo > TAJO_SUBIDA + TAJO_CORTE) return;
+
+    Vector2 mano = mano_heroe();
+    float angulo = angulo_espada();
+
+    //DrawRectanglePro dibuja un rectangulo girado. El 'origen' es el punto del rectangulo que queda en 'mano'
+    //y alrededor del cual gira: lo ponemos abajo al centro, asi la hoja crece hacia arriba desde la mano
+    Rectangle hoja = {mano.x, mano.y, 12, LARGO_ESPADA};
+    DrawRectanglePro(hoja, (Vector2){6, LARGO_ESPADA}, angulo, (Color){220, 225, 235, 255});
+    Rectangle guarda = {mano.x, mano.y, 44, 8}; //la cruz de la empunadura
+    DrawRectanglePro(guarda, (Vector2){22, 4}, angulo, GOLD);
+
+    //Mientras corta, un rastro curvo detras de la punta
+    if (tiempo_tajo >= TAJO_SUBIDA)
+    {
+        DrawRing(mano, LARGO_ESPADA - 10, LARGO_ESPADA, 270 - ANGULO_TAJO, 270 + angulo, 30, Fade(SKYBLUE, 0.5f));
+    }
+}
+
+//Dibuja los ataques del enemigo, cada uno con su forma
+void dibujar_ataques_enemigo(void)
+{
+    for (int i = 0; i < MAX_ATAQUES; i++)
+    {
+        const Ataque *a = &ataques[i];
+        if (!a->activo) continue;
+
+        Vector2 p = a->pos;
+
+        if (a->espera > 0.0f)
+        {
+            //Antes de salir: el orbe se carga (un anillo morado que se encoge); las flechas no se ven
+            if (a->tipo == ATAQUE_ORBE)
+            {
+                float r = 14.0f + a->espera * 120.0f;
+                DrawRing(p, r - 3, r, 0, 360, 40, Fade((Color){170, 80, 220, 255}, 0.8f));
+            }
+            continue;
+        }
+
+        if (a->tipo == ATAQUE_LANZA)
+        {
+            //El asta (una linea gruesa hacia arriba) y la punta (triangulo hacia abajo).
+            //Los vertices del triangulo van en sentido antihorario, como en el corazon
+            DrawLineEx((Vector2){p.x, p.y - 90}, (Vector2){p.x, p.y - 14}, 6, (Color){130, 90, 50, 255});
+            DrawTriangle((Vector2){p.x - 9, p.y - 16}, p, (Vector2){p.x + 9, p.y - 16}, LIGHTGRAY);
+        }
+        else if (a->tipo == ATAQUE_BALLESTA)
+        {
+            //La flecha: mas delgada y corta, con plumas atras
+            DrawLineEx((Vector2){p.x, p.y - 45}, (Vector2){p.x, p.y - 8}, 3, BEIGE);
+            DrawTriangle((Vector2){p.x - 5, p.y - 10}, p, (Vector2){p.x + 5, p.y - 10}, LIGHTGRAY);
+            DrawLineEx((Vector2){p.x, p.y - 45}, (Vector2){p.x - 6, p.y - 54}, 2, RED);
+            DrawLineEx((Vector2){p.x, p.y - 45}, (Vector2){p.x + 6, p.y - 54}, 2, RED);
+        }
+        else
+        {
+            //El orbe: estela con sus posiciones anteriores (mismo seno, tiempos de antes) y la esfera brillante
+            Color morado = (Color){170, 80, 220, 255};
+            for (int k = 4; k >= 1; k--)
+            {
+                float tk = a->t - k * 0.03f;
+                if (tk < 0.0f) continue;
+                Vector2 atras = {a->inicio.x + sinf(tk * 12.0f) * 40.0f, a->inicio.y + a->velocidad * tk};
+                DrawCircleV(atras, 14.0f * (1.0f - 0.15f * k), Fade(morado, 0.5f - 0.1f * k));
+            }
+            DrawCircleV(p, 14.0f, morado);
+            DrawCircleV(p, 6.0f, (Color){240, 210, 255, 255});
+        }
     }
 }
 
@@ -783,10 +1102,16 @@ void dibujar_combate(void)
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
 
     //Lado izquierdo: arriba el enemigo y abajo el heroe (mas chico)
-    Rectangle marco_enemigo = {40, 40, 320, 300};
-    Rectangle marco_heroe = {90, 430, 220, 190};
+    //Si alguien recibio un golpe, su retrato tiembla: lo movemos a los lados con un seno que se apaga
+    Rectangle marco_enemigo = MARCO_ENEMIGO;
+    Rectangle marco_heroe = MARCO_HEROE;
+    marco_heroe.y += desplazamiento_heroe(); //la embestida sube el retrato del heroe
+    if (sacudida_enemigo > 0.0f) marco_enemigo.x += sinf(sacudida_enemigo * 80.0f) * 8.0f * (sacudida_enemigo / DURACION_SACUDIDA);
+    if (sacudida_heroe > 0.0f) marco_heroe.x += sinf(sacudida_heroe * 80.0f) * 8.0f * (sacudida_heroe / DURACION_SACUDIDA);
     dibujar_retrato(marco_enemigo, enemigo_actual->nombre, enemigo_actual->color);
-    dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255});
+
+    //Destello rojo encima del retrato del enemigo si lo golpearon (mas fuerte justo al chocar)
+    if (sacudida_enemigo > 0.0f) DrawRectangleRec(marco_enemigo, Fade(RED, 0.35f * sacudida_enemigo / DURACION_SACUDIDA));
 
     //Barra de progreso de la cancion debajo del retrato del enemigo (cuando se llena, el enemigo cae).
     //El ancho de la parte rosa es proporcional a lo que ya sono: ancho_total * tiempo / duracion
@@ -804,8 +1129,16 @@ void dibujar_combate(void)
     const char *texto_tiempo = TextFormat("%d:%02d / %d:%02d", seg / 60, seg % 60, seg_total / 60, seg_total % 60);
     DrawText(texto_tiempo, (int)(barra.x + barra.width / 2 - MeasureText(texto_tiempo, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
 
+    //El retrato del heroe va despues de la barra: en la embestida sube y debe quedar encima de ella
+    dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255});
+    if (sacudida_heroe > 0.0f) DrawRectangleRec(marco_heroe, Fade(RED, 0.35f * sacudida_heroe / DURACION_SACUDIDA));
+
     //Los corazones del heroe debajo de su retrato
     dibujar_hud(90.0f, 635.0f);
+
+    //Los ataques van encima de los retratos y la barra
+    dibujar_ataques_enemigo();
+    dibujar_tajo();
 
     //Lado derecho: el area donde aparecen los circulos del juego de ritmo
     DrawRectangleRec(AREA_RITMO, (Color){20, 12, 28, 255});
