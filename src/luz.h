@@ -1,7 +1,7 @@
 /*
     Iluminacion compartida (la usan el mapa, el caballero y el rostro)
 
-    - 2 luces: el sol (direccional, ilumina todo igual) y una antorcha (puntual, se apaga con la distancia)
+    - Luces: el sol (direccional, ilumina todo igual) y hasta MAX_ANTORCHAS antorchas (puntuales, se apagan con la distancia)
     - Materiales: cada pieza dice cuanto refleja de ambiente, de difusa y de brillo (especular)
     - Modelo de Phong (version Blinn-Phong): color = base * (ambiente + difusa) + brillo
 
@@ -13,6 +13,8 @@
 #define LUZ_H
 
 #include "raylib.h"
+
+#define MAX_ANTORCHAS 8
 
 //Como reacciona una superficie a la luz
 //Se llama MaterialLuz porque raylib ya tiene un struct Material (el de sus modelos 3D)
@@ -35,7 +37,9 @@ extern const MaterialLuz MAT_MASCARA;
 //Configuracion de las luces (se llaman desde main con las constantes de arriba de main.c)
 void luz_poner_ambiente(float ambiente);
 void luz_poner_sol(Vector3 direccion, Color color, float intensidad);
-void luz_poner_antorcha(Vector3 pos, Color color, float intensidad, float alcance);
+void luz_quitar_antorchas(void); //al entrar a un nivel se quitan las del anterior
+void luz_agregar_antorcha(Vector3 pos, Color color, float intensidad, float alcance);
+void luz_parpadear_antorchas(float t); //se llama cada frame con el tiempo
 void luz_poner_camara(Vector3 hacia_camara); //direccion hacia la camara (para el brillo)
 
 //El retrato del combate tiene su propia camara y su propia luz (de frente). Entre empezar y terminar se usa esa

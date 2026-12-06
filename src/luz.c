@@ -11,7 +11,7 @@ const MaterialLuz MAT_PIEDRA  = {1.0f, 0.90f, 0.05f, 4.0f};
 const MaterialLuz MAT_PASTO   = {1.0f, 0.90f, 0.00f, 1.0f};
 const MaterialLuz MAT_MASCARA = {1.0f, 0.85f, 0.45f, 32.0f}; //como porcelana
 
-//Una luz con direccion (el sol) o con posicion (la antorcha)
+//Una luz con direccion (el sol) o con posicion (una antorcha)
 typedef struct Luz
 {
     Vector3 vector; //sol: de donde viene (normalizado). Antorcha: su posicion
@@ -23,7 +23,9 @@ typedef struct Luz
 //Las luces del mapa
 static float ambiente = 0.35f;
 static Luz sol = {{0.0f, 1.0f, 0.0f}, {255, 255, 255, 255}, 0.8f, 0.0f};
-static Luz antorcha = {{0.0f, 2.0f, 0.0f}, {255, 150, 60, 255}, 0.0f, 1.0f};
+static Luz antorchas[MAX_ANTORCHAS]; //arreglo fijo: cada nivel pone las suyas
+static float base_antorcha[MAX_ANTORCHAS]; //intensidad sin parpadeo
+static int num_antorchas = 0;
 static Vector3 hacia_camara = {0.577f, 0.577f, 0.577f};
 
 //Las del retrato (fijas: de frente, arriba a la izquierda, sin antorcha)
@@ -57,12 +59,31 @@ void luz_poner_sol(Vector3 direccion, Color color, float intensidad)
     sol.intensidad = intensidad;
 }
 
-void luz_poner_antorcha(Vector3 pos, Color color, float intensidad, float alcance)
+void luz_quitar_antorchas(void)
 {
-    antorcha.vector = pos;
-    antorcha.color = color;
-    antorcha.intensidad = intensidad;
-    antorcha.alcance = alcance;
+    num_antorchas = 0;
+}
+
+void luz_agregar_antorcha(Vector3 pos, Color color, float intensidad, float alcance)
+{
+    if (num_antorchas >= MAX_ANTORCHAS) return;
+    Luz *a = &antorchas[num_antorchas];
+    a->vector = pos;
+    a->color = color;
+    a->intensidad = intensidad;
+    a->alcance = alcance;
+    base_antorcha[num_antorchas] = intensidad;
+    num_antorchas++;
+}
+
+//Cada antorcha parpadea con dos senos; el desfase i hace que no parpadeen todas igual
+void luz_parpadear_antorchas(float t)
+{
+    for (int i = 0; i < num_antorchas; i++)
+    {
+        float parpadeo = 0.85f + 0.15f * sinf(t * 13.0f + i * 1.7f) * sinf(t * 7.3f + i * 0.9f);
+        antorchas[i].intensidad = base_antorcha[i] * parpadeo;
+    }
 }
 
 void luz_poner_camara(Vector3 direccion)
@@ -120,14 +141,18 @@ static Color luz_mundo(Vector3 p, Vector3 n, MaterialLuz m, Color base)
     {
         sumar_luz(sol, sol.vector, sol.intensidad, n, hacia_camara, m, dif, esp);
 
-        //La antorcha: entre mas lejos, menos ilumina (atenuacion cuadratica hasta llegar al alcance)
-        Vector3 v = {antorcha.vector.x - p.x, antorcha.vector.y - p.y, antorcha.vector.z - p.z};
-        float dist = sqrtf(punto(v, v));
-        if (dist < antorcha.alcance && dist > 1e-6f)
+        //Las antorchas: entre mas lejos, menos ilumina (atenuacion cuadratica hasta llegar al alcance)
+        for (int i = 0; i < num_antorchas; i++)
         {
-            float a = 1.0f - dist / antorcha.alcance;
-            Vector3 L = {v.x / dist, v.y / dist, v.z / dist};
-            sumar_luz(antorcha, L, antorcha.intensidad * a * a, n, hacia_camara, m, dif, esp);
+            Luz a = antorchas[i];
+            Vector3 v = {a.vector.x - p.x, a.vector.y - p.y, a.vector.z - p.z};
+            float dist = sqrtf(punto(v, v));
+            if (dist < a.alcance && dist > 1e-6f)
+            {
+                float k = 1.0f - dist / a.alcance;
+                Vector3 L = {v.x / dist, v.y / dist, v.z / dist};
+                sumar_luz(a, L, a.intensidad * k * k, n, hacia_camara, m, dif, esp);
+            }
         }
     }
 

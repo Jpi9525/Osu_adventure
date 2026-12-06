@@ -1,29 +1,37 @@
 //Librerias
 #include "raylib.h"
 #include <math.h>
-#include <stdio.h> //para NULL
+#include <stdio.h> //para NULL y printf
+#include <string.h> //para strcmp
 #include "pila_estados.h" //pila de estados del juego
 #include "rostro.h" //rostro como grafo (mascara del heroe)
 #include "caballero.h" //el heroe en 3D del mapa
+#include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
+#include "nivel.h" //niveles leidos de .txt en una lista ligada
 
 //Constantes de la ventana
 #define ANCHO_VENTANA 1280
 #define ALTO_VENTANA 720
 
-//Constantes del mapa
-#define TAM_MAPA 20.0f
-#define NUM_PAREDES 5
+//Constantes de los niveles
+#define LISTA_NIVELES "assets/niveles/lista.txt" //el orden de los niveles
+#define CURA_POCION 2 //una pocion cura un corazon (2 medios)
+#define DURACION_AVISO 2.5f //segundos que se ve un aviso en pantalla
 
-//Iluminacion (para oscurecer: bajar LUZ_AMBIENTE y SOL_INTENSIDAD)
+//Iluminacion. Afuera (patio): LUZ_AMBIENTE y SOL_INTENSIDAD. Adentro del castillo: las de INTERIOR.
+//Las antorchas se ponen con una A en los muros del .txt
 #define LUZ_AMBIENTE 0.30f
 #define SOL_DIRECCION (Vector3){0.2f, 1.0f, 0.5f} //de donde viene el sol
 #define SOL_COLOR (Color){255, 244, 220, 255}
 #define SOL_INTENSIDAD 0.65f
-#define ANTORCHA_POS (Vector3){-8.0f, 1.4f, 3.5f}
+#define SOL_VELOCIDAD 0.35f //radianes por segundo cuando el sol gira (una vuelta en 18 s)
+#define SOL_ALTURA 0.8f //que tan arriba va el sol al girar
+#define LUZ_AMBIENTE_INTERIOR 0.22f
+#define SOL_INTENSIDAD_INTERIOR 0.15f
 #define ANTORCHA_COLOR (Color){255, 140, 50, 255}
 #define ANTORCHA_INTENSIDAD 1.3f
-#define ANTORCHA_ALCANCE 6.0f //a esta distancia ya no ilumina
+#define ANTORCHA_ALCANCE 7.0f //a esta distancia ya no ilumina
 
 //Vida del heroe en medios corazones (10 = 5 corazones)
 #define VIDA_MAX_MEDIOS 10
@@ -59,20 +67,7 @@ typedef struct Heroe
     AnimCaballero anim; //giro y animacion del caballero
 } Heroe;
 
-//De que esta hecha una pared
-typedef enum TipoPared
-{
-    PARED_PIEDRA,
-    PARED_MADERA
-} TipoPared;
-
-typedef struct Pared
-{
-    Vector3 centro;
-    Vector3 tam; //ancho, alto, largo
-    Color color; //tinte de la textura (WHITE = normal)
-    TipoPared tipo;
-} Pared;
+//Pared, TipoPared y TipoAtaque ahora estan en nivel.h (los usa el lector de niveles)
 
 //Una nota: en que beat cae y donde aparece
 typedef struct NotaPartitura
@@ -90,14 +85,6 @@ typedef struct Partitura
     float desfase; //segundo donde cae el beat 0
     const char *archivo_musica;
 } Partitura;
-
-//El ataque de cada enemigo
-typedef enum TipoAtaque
-{
-    ATAQUE_LANZA,
-    ATAQUE_BALLESTA,
-    ATAQUE_ORBE
-} TipoAtaque;
 
 //Un ataque del enemigo que baja hacia el heroe
 typedef struct Ataque
@@ -156,6 +143,14 @@ static const Partitura PARTITURA_TUTORIAL =
     "assets/musica/tutorial.ogg"
 };
 
+//Busca la partitura por el nombre que trae el .txt del nivel.
+//Por ahora nivel1 y nivel2 usan la del tutorial (su cancion va en el siguiente commit)
+const Partitura *partitura_de(const char *nombre)
+{
+    if (strcmp(nombre, "tutorial") == 0) return &PARTITURA_TUTORIAL;
+    return &PARTITURA_TUTORIAL;
+}
+
 
 //Variables globales
 static PilaEstados pila; //en que estado esta el juego
@@ -164,15 +159,18 @@ static PilaEstados pila; //en que estado esta el juego
 static Camera3D camara;
 static Heroe heroe;
 
-//Paredes del mapa (para agregar una: nueva linea y subir NUM_PAREDES)
-static Pared paredes[NUM_PAREDES] =
-{
-    {{-4.0f, 1.0f, -3.0f}, {6.0f, 2.0f, 1.0f}, WHITE, PARED_PIEDRA},
-    {{5.0f, 1.0f,  2.0f}, {1.0f, 2.0f, 6.0f}, WHITE, PARED_PIEDRA},
-    {{3.0f, 1.0f, -6.0f}, {1.0f, 2.0f, 4.0f}, WHITE, PARED_PIEDRA},
-    {{-2.0f, 0.5f,  4.0f}, {2.0f, 1.0f, 2.0f}, WHITE, PARED_MADERA}, //caja
-    {{-8.0f, 0.65f, 3.5f}, {0.2f, 1.3f, 0.2f}, WHITE, PARED_MADERA}, //palo de la antorcha
-};
+//Niveles: lista ligada de nivel.c (las paredes de cada nivel estan en su nodo)
+static Nivel *primer_nivel = NULL;
+static Nivel *nivel_actual = NULL;
+static int pocion_tomada[MAX_POCIONES]; //1 = ya se la tomo en este intento
+static int palanca_jalada = 0;
+static int juego_terminado = 0; //1 = vencio al ultimo enemigo y vio la cinematica final
+static int cinematica_final = 0; //1 = la cinematica que se esta viendo es la del final
+static float angulo_sol = 0.0f; //para el sol que gira en el patio
+
+//Aviso en pantalla ("Se abrio la reja", "+1 corazon", etc.)
+static const char *aviso_texto = NULL;
+static float aviso_tiempo = 0.0f;
 
 //Direcciones de la camara isometrica sobre el piso
 static const Vector3 ADELANTE = {-0.7071f, 0.0f, -0.7071f};
@@ -180,8 +178,8 @@ static const Vector3 DERECHA  = {0.7071f, 0.0f, -0.7071f};
 
 static const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f}; //distancia fija de la camara al heroe
 
-//Enemigos
-static Enemigo enemigo_prueba;
+//El enemigo del nivel actual (se llena con los datos del .txt)
+static Enemigo enemigo_nivel;
 
 static Enemigo *enemigo_actual = NULL; //contra quien estamos peleando
 
@@ -266,6 +264,7 @@ static int salir = 0; //1 = termina el ciclo principal
 static Texture2D tex_piedra;
 static Texture2D tex_madera;
 static Texture2D tex_pasto;
+static Texture2D tex_losa;
 
 //Ladrillos con mezcla oscura, cada fila corrida medio ladrillo
 static Color pixel_piedra(int i, int j)
@@ -294,11 +293,20 @@ static Color pixel_pasto(int i, int j)
     return multiplicar_color((Color){75, 125, 60, 255}, k);
 }
 
+//Losas de piedra del piso: cuadros grandes de 32 pixeles, cada uno con su tono
+static Color pixel_losa(int i, int j)
+{
+    if (i % 32 < 2 || j % 32 < 2) return (Color){45, 43, 42, 255}; //la junta entre losas
+    float k = 0.8f + 0.2f * ruido(i / 32, j / 32) + 0.12f * ruido(i, j);
+    return multiplicar_color((Color){120, 118, 112, 255}, k);
+}
+
 static void cargar_texturas_mapa(void)
 {
     tex_piedra = generar_textura(TEX_MAPA, pixel_piedra);
     tex_madera = generar_textura(TEX_MAPA, pixel_madera);
     tex_pasto = generar_textura(TEX_MAPA, pixel_pasto);
+    tex_losa = generar_textura(TEX_MAPA, pixel_losa);
 }
 
 static void descargar_texturas_mapa(void)
@@ -306,6 +314,7 @@ static void descargar_texturas_mapa(void)
     UnloadTexture(tex_piedra);
     UnloadTexture(tex_madera);
     UnloadTexture(tex_pasto);
+    UnloadTexture(tex_losa);
 }
 
 
@@ -324,9 +333,11 @@ int choca_con_paredes(Vector3 pos, float tam)
 {
     BoundingBox caja_heroe = caja_de(pos, (Vector3){tam, tam, tam});
 
-    for (int i = 0; i < NUM_PAREDES; i++)
+    for (int i = 0; i < nivel_actual->num_paredes; i++)
     {
-        BoundingBox caja_pared = caja_de(paredes[i].centro, paredes[i].tam);
+        const Pared *p = &nivel_actual->paredes[i];
+        if (!p->activa) continue; //la reja abierta ya no estorba
+        BoundingBox caja_pared = caja_de(p->centro, p->tam);
         if (CheckCollisionBoxes(caja_heroe, caja_pared))
         {
             return 1;
@@ -416,6 +427,15 @@ void ganar_combate(void)
     resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
     pila_pop(&pila);
+
+    //Si era el ultimo nivel: despues del resultado va la cinematica final y luego el menu
+    if (nivel_actual != NULL && nivel_actual->siguiente == NULL)
+    {
+        pila_vaciar(&pila);
+        pila_push(&pila, ESTADO_MENU);
+        pila_push(&pila, ESTADO_CINEMATICA);
+        cinematica_final = 1;
+    }
     mostrar_resultado(1, 1);
 }
 
@@ -425,7 +445,6 @@ void perder_combate(void)
     detener_musica();
     resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
-    //Liberar todo
     pila_vaciar(&pila);
     pila_push(&pila, ESTADO_MENU);
     mostrar_resultado(0, 1);
@@ -433,30 +452,130 @@ void perder_combate(void)
 
 
 //Estado: EXPLORACION
-//Pone al heroe, al enemigo y a la camara en su lugar inicial
-void reiniciar_mundo(void)
+//Muestra un aviso arriba de la pantalla por unos segundos
+void avisar(const char *texto)
 {
-    heroe.pos = (Vector3){ 0.0f, 0.5f, 0.0f };
-    heroe.tam = 1.0f;
-    heroe.velocidad = 5.0f;
-    heroe.vida_medios = VIDA_MAX_MEDIOS;
+    aviso_texto = texto;
+    aviso_tiempo = DURACION_AVISO;
+}
+
+//Entra al nivel n: el heroe en su inicio, el enemigo con los datos del .txt, pociones, reja y antorcha
+void entrar_nivel(Nivel *n)
+{
+    nivel_actual = n;
+    heroe.pos = n->pos_heroe;
     caballero_reiniciar(&heroe.anim);
 
-    enemigo_prueba.nombre = "Guardia novato";
-    enemigo_prueba.pos = (Vector3){-6.0f, 0.6f, 6.0f};
-    enemigo_prueba.tam = 1.2f;
-    enemigo_prueba.color = (Color){60, 70, 140, 255};
-    enemigo_prueba.vivo = 1;
-    enemigo_prueba.partitura = &PARTITURA_TUTORIAL;
-    enemigo_prueba.es_tutorial = 1;
-    enemigo_prueba.tipo_ataque = ATAQUE_LANZA;
-    tutorial_visto = 0;
+    enemigo_nivel.nombre = n->enemigo;
+    enemigo_nivel.pos = n->pos_enemigo;
+    enemigo_nivel.tam = n->tam_enemigo;
+    enemigo_nivel.color = n->color_enemigo;
+    enemigo_nivel.vivo = 1;
+    enemigo_nivel.partitura = partitura_de(n->cancion);
+    enemigo_nivel.es_tutorial = n->es_tutorial;
+    enemigo_nivel.tipo_ataque = n->ataque;
 
-    camara.position = DISTANCIA_CAMARA;
-    camara.target = (Vector3){ 0.0f, 0.0f, 0.0f };
+    for (int i = 0; i < MAX_POCIONES; i++) pocion_tomada[i] = 0;
+    palanca_jalada = 0;
+    for (int i = 0; i < n->num_paredes; i++)
+    {
+        TipoPared t = n->paredes[i].tipo;
+        if (t == PARED_REJA || t == PARED_PUERTA) n->paredes[i].activa = 1; //reja y puerta vuelven a estar cerradas
+    }
+
+    //Luz: afuera sol fuerte, adentro poca luz y las antorchas de los muros
+    luz_poner_ambiente(n->interior ? LUZ_AMBIENTE_INTERIOR : LUZ_AMBIENTE);
+    luz_poner_sol(n->sol, SOL_COLOR, n->interior ? SOL_INTENSIDAD_INTERIOR : SOL_INTENSIDAD);
+    luz_quitar_antorchas();
+    for (int i = 0; i < n->num_antorchas; i++)
+    {
+        Antorcha a = n->antorchas[i];
+        Vector3 p = {a.pos.x + a.dir.x * 0.3f, a.pos.y + 0.1f, a.pos.z + a.dir.z * 0.3f}; //la luz un poco hacia el cuarto
+        luz_agregar_antorcha(p, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD, ANTORCHA_ALCANCE);
+    }
+
+    camara.target = (Vector3){heroe.pos.x, 0.0f, heroe.pos.z};
+    camara.position = (Vector3){camara.target.x + DISTANCIA_CAMARA.x, DISTANCIA_CAMARA.y, camara.target.z + DISTANCIA_CAMARA.z};
+    aviso_tiempo = 0.0f;
+}
+
+//Partida nueva: vida llena y desde el primer nivel
+void reiniciar_mundo(void)
+{
+    heroe.tam = 0.7f;
+    heroe.velocidad = 5.0f;
+    heroe.vida_medios = VIDA_MAX_MEDIOS;
+    tutorial_visto = 0;
+    juego_terminado = 0;
+
     camara.up = (Vector3){ 0.0f, 1.0f, 0.0f };
     camara.fovy = 14.0f;
     camara.projection = CAMERA_ORTHOGRAPHIC;
+
+    if (primer_nivel != NULL) entrar_nivel(primer_nivel);
+}
+
+//1 si el heroe toca un objeto en p (solo cuenta x y z, como si fuera un circulo en el piso)
+int toca(Vector3 p, float radio)
+{
+    float dx = heroe.pos.x - p.x, dz = heroe.pos.z - p.z;
+    float r = radio + heroe.tam / 2;
+    return dx * dx + dz * dz < r * r;
+}
+
+//Pociones, palanca y salida. Regresa 1 si el heroe cambio de nivel o termino el juego
+int revisar_objetos(void)
+{
+    for (int i = 0; i < nivel_actual->num_pociones; i++)
+    {
+        if (!pocion_tomada[i] && toca(nivel_actual->pociones[i], 0.3f) && heroe.vida_medios < VIDA_MAX_MEDIOS)
+        {
+            pocion_tomada[i] = 1;
+            heroe.vida_medios += CURA_POCION;
+            if (heroe.vida_medios > VIDA_MAX_MEDIOS) heroe.vida_medios = VIDA_MAX_MEDIOS;
+            avisar("+1 corazon");
+        }
+    }
+
+    if (nivel_actual->tiene_palanca && !palanca_jalada && toca(nivel_actual->pos_palanca, 0.3f))
+    {
+        palanca_jalada = 1;
+        for (int i = 0; i < nivel_actual->num_paredes; i++)
+        {
+            if (nivel_actual->paredes[i].tipo == PARED_REJA) nivel_actual->paredes[i].activa = 0;
+        }
+        avisar("Se abrio la reja");
+    }
+
+    //Al vencer al enemigo se abre la puerta
+    if (!enemigo_nivel.vivo)
+    {
+        for (int i = 0; i < nivel_actual->num_paredes; i++)
+        {
+            if (nivel_actual->paredes[i].tipo == PARED_PUERTA) nivel_actual->paredes[i].activa = 0;
+        }
+    }
+
+    if (nivel_actual->tiene_salida && toca(nivel_actual->pos_salida, 0.6f))
+    {
+        if (enemigo_nivel.vivo)
+        {
+            if (aviso_tiempo <= 0.0f) avisar("La salida se abre al vencer al enemigo");
+        }
+        else if (nivel_actual->siguiente != NULL)
+        {
+            entrar_nivel(nivel_actual->siguiente); //avanzar en la lista ligada
+            return 1;
+        }
+        else
+        {
+            juego_terminado = 1; //era el ultimo nivel
+            pila_vaciar(&pila);
+            pila_push(&pila, ESTADO_MENU);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 //Movimiento del heroe, colisiones y camara
@@ -504,10 +623,17 @@ void actualizar_exploracion(float dt)
         mov_z /= largo;
     }
 
-    //La antorcha parpadea
-    float t_fuego = (float)GetTime();
-    float parpadeo = 0.85f + 0.15f * sinf(t_fuego * 13.0f) * sinf(t_fuego * 7.3f);
-    luz_poner_antorcha(ANTORCHA_POS, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD * parpadeo, ANTORCHA_ALCANCE);
+    //Las antorchas parpadean y el sol del patio gira
+    luz_parpadear_antorchas((float)GetTime());
+
+    //El sol del patio da vueltas en circulo (x = coseno, z = seno) a la misma altura
+    if (nivel_actual->sol_gira)
+    {
+        angulo_sol += SOL_VELOCIDAD * dt;
+        luz_poner_sol((Vector3){cosf(angulo_sol), SOL_ALTURA, sinf(angulo_sol)}, SOL_COLOR, SOL_INTENSIDAD);
+    }
+
+    if (aviso_tiempo > 0.0f) aviso_tiempo -= dt;
 
     //Animacion del caballero y mascara seria en el mapa
     caballero_animar(&heroe.anim, mov_x, mov_z, dt);
@@ -533,26 +659,30 @@ void actualizar_exploracion(float dt)
     heroe.pos = nueva;
 
     //No salir del mapa
-    float limite = TAM_MAPA / 2 - heroe.tam / 2;
-    if (heroe.pos.x >  limite) heroe.pos.x =  limite;
-    if (heroe.pos.x < -limite) heroe.pos.x = -limite;
-    if (heroe.pos.z >  limite) heroe.pos.z =  limite;
-    if (heroe.pos.z < -limite) heroe.pos.z = -limite;
+    float limite_x = nivel_actual->ancho / 2.0f - heroe.tam / 2;
+    float limite_z = nivel_actual->largo / 2.0f - heroe.tam / 2;
+    if (heroe.pos.x >  limite_x) heroe.pos.x =  limite_x;
+    if (heroe.pos.x < -limite_x) heroe.pos.x = -limite_x;
+    if (heroe.pos.z >  limite_z) heroe.pos.z =  limite_z;
+    if (heroe.pos.z < -limite_z) heroe.pos.z = -limite_z;
+
+    //Pociones, palanca y salida (si cambia de nivel ya no sigue este frame)
+    if (revisar_objetos()) return;
 
     //Tocar al enemigo empieza el combate (o el tutorial)
-    if (enemigo_prueba.vivo)
+    if (enemigo_nivel.vivo)
     {
         BoundingBox caja_heroe = caja_de(heroe.pos, (Vector3){heroe.tam, heroe.tam, heroe.tam});
-        BoundingBox caja_enemigo = caja_de(enemigo_prueba.pos, (Vector3){enemigo_prueba.tam, enemigo_prueba.tam, enemigo_prueba.tam});
+        BoundingBox caja_enemigo = caja_de(enemigo_nivel.pos, (Vector3){enemigo_nivel.tam, enemigo_nivel.tam, enemigo_nivel.tam});
         if (CheckCollisionBoxes(caja_heroe, caja_enemigo))
         {
-            if (enemigo_prueba.es_tutorial && !tutorial_visto)
+            if (enemigo_nivel.es_tutorial && !tutorial_visto)
             {
-                iniciar_tutorial(&enemigo_prueba);
+                iniciar_tutorial(&enemigo_nivel);
             }
             else
             {
-                iniciar_combate(&enemigo_prueba);
+                iniciar_combate(&enemigo_nivel);
             }
             return;
         }
@@ -569,16 +699,91 @@ void actualizar_exploracion(float dt)
 }
 
 
-//La flama de la antorcha (sin luz porque ella es la luz)
-void dibujar_antorcha(void)
+//Antorcha en el muro: soporte de fierro y la flama (la flama no usa luz porque ella es la luz)
+void dibujar_antorcha(const Antorcha *a)
 {
+    Color fierro = {60, 60, 66, 255};
+    rlPushMatrix();
+        rlTranslatef(a->pos.x, a->pos.y, a->pos.z);
+        rlRotatef(atan2f(a->dir.x, a->dir.z) * RAD2DEG, 0, 1, 0); //+z local apunta hacia el cuarto
+        luz_caja((Vector3){0, -0.12f, -0.06f}, (Vector3){0.06f, 0.06f, 0.14f}, (Texture2D){0}, fierro, MAT_ACERO);
+        luz_caja((Vector3){0, -0.18f, 0}, (Vector3){0.05f, 0.18f, 0.05f}, (Texture2D){0}, fierro, MAT_ACERO);
+        luz_caja((Vector3){0, -0.04f, 0}, (Vector3){0.14f, 0.08f, 0.14f}, (Texture2D){0}, fierro, MAT_ACERO);
+    rlPopMatrix();
+
     float t = (float)GetTime();
-    float tam = 1.0f + 0.12f * sinf(t * 11.0f);
-    Vector3 p = ANTORCHA_POS;
-    DrawSphere((Vector3){p.x, p.y + 0.05f, p.z}, 0.16f * tam, (Color){255, 120, 30, 255});
-    DrawSphere((Vector3){p.x, p.y + 0.12f, p.z}, 0.09f * tam, (Color){255, 220, 90, 255});
+    float tam = 1.0f + 0.12f * sinf(t * 11.0f + a->pos.x);
+    DrawSphere((Vector3){a->pos.x, a->pos.y + 0.05f, a->pos.z}, 0.12f * tam, (Color){255, 120, 30, 255});
+    DrawSphere((Vector3){a->pos.x, a->pos.y + 0.11f, a->pos.z}, 0.07f * tam, (Color){255, 220, 90, 255});
+}
+//Reja de barrotes de fierro (solo se dibuja si esta cerrada)
+void dibujar_reja(const Pared *p)
+{
+    if (!p->activa) return;
+    Color fierro = {90, 90, 100, 255};
+    for (int i = 0; i < 5; i++)
+    {
+        float x = p->centro.x - p->tam.x / 2 + p->tam.x * (i + 0.5f) / 5;
+        luz_caja((Vector3){x, p->centro.y, p->centro.z}, (Vector3){0.08f, p->tam.y, 0.08f}, (Texture2D){0}, fierro, MAT_ACERO);
+    }
+    luz_caja((Vector3){p->centro.x, p->centro.y + p->tam.y / 2 - 0.1f, p->centro.z}, (Vector3){p->tam.x, 0.08f, 0.1f}, (Texture2D){0}, fierro, MAT_ACERO);
+    luz_caja((Vector3){p->centro.x, p->centro.y - p->tam.y / 4, p->centro.z}, (Vector3){p->tam.x, 0.08f, 0.1f}, (Texture2D){0}, fierro, MAT_ACERO);
 }
 
+//Pocion roja que flota y sube y baja
+void dibujar_pocion(Vector3 p)
+{
+    float y = 0.35f + 0.06f * sinf((float)GetTime() * 3.0f + p.x);
+    luz_esfera((Vector3){p.x, y, p.z}, (Vector3){0.17f, 0.17f, 0.17f}, (Texture2D){0}, (Color){200, 30, 60, 255}, MAT_MASCARA);
+    luz_caja((Vector3){p.x, y + 0.2f, p.z}, (Vector3){0.07f, 0.12f, 0.07f}, (Texture2D){0}, (Color){200, 210, 220, 255}, MAT_ACERO);
+    luz_caja((Vector3){p.x, y + 0.29f, p.z}, (Vector3){0.09f, 0.06f, 0.09f}, tex_madera, WHITE, MAT_CUERO);
+}
+
+//Palanca: la base y el palo, que se inclina al otro lado cuando ya se jalo
+void dibujar_palanca(Vector3 p)
+{
+    luz_caja((Vector3){p.x, 0.08f, p.z}, (Vector3){0.45f, 0.16f, 0.3f}, tex_piedra, WHITE, MAT_PIEDRA);
+    rlPushMatrix();
+        rlTranslatef(p.x, 0.16f, p.z);
+        rlRotatef(palanca_jalada ? -35.0f : 35.0f, 0, 0, 1);
+        luz_caja((Vector3){0, 0.25f, 0}, (Vector3){0.06f, 0.5f, 0.06f}, tex_madera, WHITE, MAT_CUERO);
+        luz_esfera((Vector3){0, 0.52f, 0}, (Vector3){0.07f, 0.07f, 0.07f}, (Texture2D){0}, (Color){200, 40, 40, 255}, MAT_MASCARA);
+    rlPopMatrix();
+}
+
+//Puerta de madera: cerrada tapa la celda, abierta se ve girada hacia el cuarto y atras un hueco oscuro
+void dibujar_puerta(const Pared *p, Vector3 dir)
+{
+    rlPushMatrix();
+        rlTranslatef(p->centro.x, 0.0f, p->centro.z);
+        rlRotatef(atan2f(dir.x, dir.z) * RAD2DEG, 0, 1, 0); //+z local apunta hacia el piso libre
+        if (p->activa)
+        {
+            luz_caja((Vector3){0, p->tam.y / 2, 0}, (Vector3){1.0f, p->tam.y, 0.25f}, tex_madera, WHITE, MAT_CUERO);
+            luz_caja((Vector3){0, 0.5f, 0.14f}, (Vector3){1.0f, 0.08f, 0.03f}, (Texture2D){0}, (Color){60, 60, 66, 255}, MAT_ACERO);
+            luz_caja((Vector3){0, 1.6f, 0.14f}, (Vector3){1.0f, 0.08f, 0.03f}, (Texture2D){0}, (Color){60, 60, 66, 255}, MAT_ACERO);
+        }
+        else
+        {
+            luz_caja((Vector3){0, p->tam.y / 2, -0.3f}, (Vector3){0.95f, p->tam.y, 0.1f}, (Texture2D){0}, (Color){15, 12, 12, 255}, MAT_TELA);
+            luz_caja((Vector3){-0.45f, p->tam.y / 2, 0.5f}, (Vector3){0.1f, p->tam.y, 1.0f}, tex_madera, WHITE, MAT_CUERO);
+        }
+    rlPopMatrix();
+}
+
+//Escalera: 5 escalones que suben hacia el muro (al lado contrario del piso libre)
+void dibujar_escalera(Vector3 pos, Vector3 dir)
+{
+    rlPushMatrix();
+        rlTranslatef(pos.x, 0.0f, pos.z);
+        rlRotatef(atan2f(dir.x, dir.z) * RAD2DEG, 0, 1, 0);
+        for (int k = 0; k < 5; k++)
+        {
+            float alto = 0.2f * (k + 1);
+            luz_caja((Vector3){0, alto / 2, 0.4f - k * 0.2f}, (Vector3){0.95f, alto, 0.2f}, tex_piedra, WHITE, MAT_PIEDRA);
+        }
+    rlPopMatrix();
+}
 
 //HUD
 //Corazon con dos circulos y un triangulo
@@ -630,38 +835,58 @@ void dibujar_hud(float x0, float y0)
     dibujar_vidas(x0, y0, heroe.vida_medios);
 }
 
-//Dibuja el mapa: piso, paredes, antorcha, heroe y enemigo
+//Dibuja el mapa: piso, paredes, objetos, heroe y enemigo
 void dibujar_exploracion(void)
 {
+    Nivel *n = nivel_actual;
+
     BeginMode3D(camara);
 
-        luz_caja((Vector3){0.0f, -0.05f, 0.0f}, (Vector3){TAM_MAPA, 0.1f, TAM_MAPA}, tex_pasto, WHITE, MAT_PASTO);
+        //El piso segun el nivel: pasto afuera, losas o madera adentro
+        Vector3 tam_piso = {(float)n->ancho, 0.1f, (float)n->largo};
+        if (n->piso == PISO_PIEDRA) luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_losa, WHITE, MAT_PIEDRA);
+        else if (n->piso == PISO_MADERA) luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_madera, (Color){200, 185, 170, 255}, MAT_CUERO);
+        else luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_pasto, WHITE, MAT_PASTO);
 
-        for (int i = 0; i < NUM_PAREDES; i++)
+        for (int i = 0; i < n->num_paredes; i++)
         {
-            if (paredes[i].tipo == PARED_MADERA)
-            {
-                luz_caja(paredes[i].centro, paredes[i].tam, tex_madera, paredes[i].color, MAT_CUERO);
-            }
-            else
-            {
-                luz_caja(paredes[i].centro, paredes[i].tam, tex_piedra, paredes[i].color, MAT_PIEDRA);
-            }
+            const Pared *p = &n->paredes[i];
+            if (p->tipo == PARED_REJA) dibujar_reja(p);
+            else if (p->tipo == PARED_PUERTA) dibujar_puerta(p, n->dir_salida);
+            else if (p->tipo == PARED_MADERA) luz_caja(p->centro, p->tam, tex_madera, p->color, MAT_CUERO);
+            else luz_caja(p->centro, p->tam, tex_piedra, p->color, MAT_PIEDRA);
         }
 
-        dibujar_antorcha();
+        for (int i = 0; i < n->num_antorchas; i++) dibujar_antorcha(&n->antorchas[i]);
+        if (n->tiene_salida && n->salida == SALIDA_ESCALERA) dibujar_escalera(n->pos_salida, n->dir_salida);
+        if (n->tiene_palanca) dibujar_palanca(n->pos_palanca);
+        for (int i = 0; i < n->num_pociones; i++)
+        {
+            if (!pocion_tomada[i]) dibujar_pocion(n->pociones[i]);
+        }
 
         caballero_dibujar(&heroe.anim, (Vector3){heroe.pos.x, 0.0f, heroe.pos.z}, &mascara_heroe);
 
-        if (enemigo_prueba.vivo)
+        if (enemigo_nivel.vivo)
         {
-            float t = enemigo_prueba.tam;
-            luz_caja(enemigo_prueba.pos, (Vector3){t, t, t}, (Texture2D){0}, enemigo_prueba.color, MAT_ACERO);
+            float t = enemigo_nivel.tam;
+            luz_caja(enemigo_nivel.pos, (Vector3){t, t, t}, (Texture2D){0}, enemigo_nivel.color, MAT_ACERO);
         }
 
     EndMode3D();
 
     DrawText("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
+    DrawText(n->nombre, ANCHO_VENTANA / 2 - MeasureText(n->nombre, 24) / 2, 12, 24, (Color){255, 220, 150, 255});
+
+    //El aviso se desvanece en el ultimo segundo
+    if (aviso_tiempo > 0.0f && aviso_texto != NULL)
+    {
+        float alfa = aviso_tiempo < 1.0f ? aviso_tiempo : 1.0f;
+        int ancho = MeasureText(aviso_texto, 28);
+        DrawRectangle(ANCHO_VENTANA / 2 - ancho / 2 - 16, 60, ancho + 32, 44, Fade(BLACK, 0.6f * alfa));
+        DrawText(aviso_texto, ANCHO_VENTANA / 2 - ancho / 2, 68, 28, Fade(RAYWHITE, alfa));
+    }
+
     dibujar_hud(20.0f, 45.0f);
 }
 
@@ -1475,6 +1700,7 @@ void elegir_opcion(int opcion)
     }
     else if (opcion == 1)
     {
+        if (primer_nivel == NULL) return; //no se pudieron leer los niveles
         reiniciar_mundo();
         pila_push(&pila, ESTADO_EXPLORACION);
     }
@@ -1535,6 +1761,17 @@ void dibujar_menu(void)
         DrawText(OPCIONES_MENU[i], (int)(r.x + r.width / 2 - ancho_texto / 2), (int)(r.y + 13), 28, elegida ? PINK : RAYWHITE);
     }
 
+    if (juego_terminado)
+    {
+        const char *fin = "Terminaste la historia!";
+        DrawText(fin, ANCHO_VENTANA / 2 - MeasureText(fin, 28) / 2, 280, 28, GOLD);
+    }
+    if (primer_nivel == NULL)
+    {
+        const char *error = "No se encontraron los niveles en assets/niveles/";
+        DrawText(error, ANCHO_VENTANA / 2 - MeasureText(error, 20) / 2, 280, 20, RED);
+    }
+
     DrawText("Flechas o mouse para elegir, Enter para aceptar", 10, ALTO_VENTANA - 30, 20, GRAY);
 }
 
@@ -1545,12 +1782,17 @@ void actualizar_cinematica(void)
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE))
     {
         pila_pop(&pila);
+        if (cinematica_final)
+        {
+            cinematica_final = 0;
+            juego_terminado = 1;
+        }
     }
 }
 
 void dibujar_cinematica(void)
 {
-    const char *aviso = "Aqui ira la cinematica";
+    const char *aviso = cinematica_final ? "Aqui ira la cinematica final" : "Aqui ira la cinematica";
     DrawText(aviso, ANCHO_VENTANA / 2 - MeasureText(aviso, 40) / 2, 320, 40, RAYWHITE);
 
     const char *ayuda = "Enter: regresar al menu";
@@ -1600,8 +1842,11 @@ int main(void)
     //Luces del mapa
     luz_poner_ambiente(LUZ_AMBIENTE);
     luz_poner_sol(SOL_DIRECCION, SOL_COLOR, SOL_INTENSIDAD);
-    luz_poner_antorcha(ANTORCHA_POS, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD, ANTORCHA_ALCANCE);
     luz_poner_camara(DISTANCIA_CAMARA);
+
+    //Niveles: se leen de los .txt y quedan en una lista ligada
+    primer_nivel = niveles_cargar(LISTA_NIVELES);
+    printf("Niveles en la lista: %d\n", niveles_contar(primer_nivel));
 
     SetExitKey(KEY_NULL); //ESC ya no cierra el juego
 
@@ -1639,11 +1884,13 @@ int main(void)
         EndDrawing();
     }
 
+    //Liberar todo
     pila_vaciar(&pila);
     detener_musica();
     rostro_destruir(&mascara_heroe);
     caballero_descargar();
     descargar_texturas_mapa();
+    niveles_liberar(primer_nivel);
     CloseAudioDevice();
     CloseWindow();
     return 0;
