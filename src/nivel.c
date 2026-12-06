@@ -9,6 +9,7 @@
 #define ALTO_MURO 1.5f //no muy altos para que no tapen al heroe (la camara esta en diagonal)
 #define ALTO_TORRE 4.0f //la fachada de la torre en el patio
 #define ALTO_PUERTA 2.2f
+#define ALTO_TORRE_ESQUINA 5.5f
 
 //Quita el salto de linea del final (\n en Linux, \r\n en Windows)
 static void quitar_salto(char *s)
@@ -76,7 +77,7 @@ static int es_muro(char filas[][MAX_LINEA], int num_filas, int f, int c)
 {
     if (f < 0 || f >= num_filas || c < 0 || c >= (int)strlen(filas[f])) return 1;
     char l = filas[f][c];
-    return l == '#' || l == 'T' || l == 'A';
+    return l == '#' || l == 'T' || l == 'A' || l == 'D' || l == 'Q';
 }
 
 //Direccion hacia el primer vecino que no es muro (abajo, arriba, derecha, izquierda)
@@ -113,6 +114,7 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
             {
                 //Los muros seguidos (de la misma letra) en una fila se juntan en una sola caja larga
                 float alto = (letra == 'T') ? ALTO_TORRE : ALTO_MURO;
+                if (letra == 'T') n->tiene_castillo = 1;
                 int fin = c;
                 while (fin + 1 < largo && filas[f][fin + 1] == letra) fin++;
                 Vector3 a = celda_a_mundo(n, f, c, alto / 2);
@@ -120,7 +122,26 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
                 agregar_pared(n, (Vector3){(a.x + b.x) / 2, alto / 2, a.z}, (Vector3){(float)(fin - c + 1), alto, 1.0f}, PARED_PIEDRA);
                 c = fin;
             }
-            else if (letra == 'C') agregar_pared(n, celda_a_mundo(n, f, c, 0.5f), (Vector3){1.0f, 1.0f, 1.0f}, PARED_MADERA);
+            else if (letra == 'C') agregar_pared(n, celda_a_mundo(n, f, c, 0.5f), (Vector3){0.8f, 1.0f, 0.8f}, PARED_MACETA);
+            else if (letra == 'Y') agregar_pared(n, celda_a_mundo(n, f, c, 1.0f), (Vector3){0.6f, 2.0f, 0.6f}, PARED_ARBOL);
+            else if (letra == 'K') agregar_pared(n, celda_a_mundo(n, f, c, ALTO_MURO / 2), (Vector3){0.8f, ALTO_MURO, 0.8f}, PARED_COLUMNA);
+            else if (letra == 'Q') agregar_pared(n, celda_a_mundo(n, f, c, ALTO_TORRE_ESQUINA / 2), (Vector3){1.0f, ALTO_TORRE_ESQUINA, 1.0f}, PARED_TORRE);
+            else if (letra == '=' && n->num_alfombra < MAX_ALFOMBRA) n->alfombra[n->num_alfombra++] = celda_a_mundo(n, f, c, 0.0f);
+            else if (letra == 'D')
+            {
+                //Muro con estandarte. Si esta junto a la torre es igual de alto que ella
+                int en_torre = (c > 0 && filas[f][c - 1] == 'T') || (c + 1 < largo && filas[f][c + 1] == 'T');
+                float alto = en_torre ? ALTO_TORRE : ALTO_MURO;
+                agregar_pared(n, celda_a_mundo(n, f, c, alto / 2), (Vector3){1.0f, alto, 1.0f}, PARED_PIEDRA);
+                if (n->num_estandartes < MAX_ESTANDARTES)
+                {
+                    Vector3 dir = hacia_el_piso(filas, num_filas, f, c);
+                    Vector3 centro = celda_a_mundo(n, f, c, alto - 0.1f); //el estandarte cuelga desde arriba del muro
+                    EnMuro *e = &n->estandartes[n->num_estandartes++];
+                    e->dir = dir;
+                    e->pos = (Vector3){centro.x + dir.x * 0.52f, centro.y, centro.z + dir.z * 0.52f};
+                }
+            }
             else if (letra == 'R') agregar_pared(n, celda_a_mundo(n, f, c, 1.0f), (Vector3){1.0f, 2.0f, 1.0f}, PARED_REJA);
             else if (letra == 'A')
             {
@@ -130,7 +151,7 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
                 {
                     Vector3 dir = hacia_el_piso(filas, num_filas, f, c);
                     Vector3 centro = celda_a_mundo(n, f, c, 1.15f);
-                    Antorcha *a = &n->antorchas[n->num_antorchas++];
+                    EnMuro *a = &n->antorchas[n->num_antorchas++];
                     a->dir = dir;
                     a->pos = (Vector3){centro.x + dir.x * 0.62f, centro.y, centro.z + dir.z * 0.62f}; //pegada a la cara del muro
                 }

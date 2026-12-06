@@ -52,7 +52,9 @@ Color luz_local(Vector3 p, Vector3 n, MaterialLuz m, Color base);
 
 //Piezas con textura y luz. Si tex.id es 0 se dibuja sin textura (color solido)
 void luz_caja(Vector3 centro, Vector3 tam, Texture2D tex, Color color, MaterialLuz m);
+void luz_caja_baldosa(Vector3 centro, Vector3 tam, Texture2D tex, Color color, MaterialLuz m, float baldosa); //baldosas mas grandes = mas rapido
 void luz_esfera(Vector3 centro, Vector3 radio, Texture2D tex, Color color, MaterialLuz m);
+void luz_cilindro(Vector3 base, float radio_abajo, float radio_arriba, float alto, Texture2D tex, Color color, MaterialLuz m); //radio_arriba 0 = cono
 
 //Texturas procedurales: generar_textura llena la imagen pixel por pixel con la funcion que le pasen
 float ruido(int x, int y); //numero "al azar" entre 0 y 1, siempre el mismo para el mismo pixel

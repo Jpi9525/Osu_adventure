@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h> //para NULL y printf
 #include <string.h> //para strcmp
+#include <stdlib.h> //para abs
 #include "pila_estados.h" //pila de estados del juego
 #include "rostro.h" //rostro como grafo (mascara del heroe)
 #include "caballero.h" //el heroe en 3D del mapa
@@ -18,6 +19,11 @@
 #define LISTA_NIVELES "assets/niveles/lista.txt" //el orden de los niveles
 #define CURA_POCION 2 //una pocion cura un corazon (2 medios)
 #define DURACION_AVISO 2.5f //segundos que se ve un aviso en pantalla
+#define MARGEN_FONDO 14.0f //cuanto se extiende el pasto alrededor del patio
+#define MARGEN_FONDO_INTERIOR 9.0f //cuanto se extiende el castillo alrededor de los niveles de adentro
+#define NUM_ARBOLES_FONDO 24 //arboles de adorno fuera del patio
+#define PROFUNDIDAD_CASTILLO 10.0f //que tan largo es el castillo detras de la fachada del patio
+#define ALTO_CASTILLO 3.6f
 
 //Iluminacion. Afuera (patio): LUZ_AMBIENTE y SOL_INTENSIDAD. Adentro del castillo: las de INTERIOR.
 //Las antorchas se ponen con una A en los muros del .txt
@@ -167,6 +173,8 @@ static int palanca_jalada = 0;
 static int juego_terminado = 0; //1 = vencio al ultimo enemigo y vio la cinematica final
 static int cinematica_final = 0; //1 = la cinematica que se esta viendo es la del final
 static float angulo_sol = 0.0f; //para el sol que gira en el patio
+static Vector3 arboles_fondo[NUM_ARBOLES_FONDO]; //afuera del area de juego (solo se ven)
+static int num_arboles_fondo = 0;
 
 //Aviso en pantalla ("Se abrio la reja", "+1 corazon", etc.)
 static const char *aviso_texto = NULL;
@@ -265,6 +273,9 @@ static Texture2D tex_piedra;
 static Texture2D tex_madera;
 static Texture2D tex_pasto;
 static Texture2D tex_losa;
+static Texture2D tex_hojas;
+static Texture2D tex_estandarte;
+static Texture2D tex_alfombra;
 
 //Ladrillos con mezcla oscura, cada fila corrida medio ladrillo
 static Color pixel_piedra(int i, int j)
@@ -301,12 +312,42 @@ static Color pixel_losa(int i, int j)
     return multiplicar_color((Color){120, 118, 112, 255}, k);
 }
 
+//Hojas: verde con manchas claras y oscuras
+static Color pixel_hojas(int i, int j)
+{
+    float k = 0.7f + 0.3f * ruido(i / 4, j / 4) + 0.15f * ruido(i, j);
+    return multiplicar_color((Color){60, 120, 50, 255}, k);
+}
+
+//Estandarte: rojo con orilla dorada y un circulo dorado en medio
+static Color pixel_estandarte(int i, int j)
+{
+    if (i < 4 || i > 59 || j < 4 || j > 59) return (Color){210, 170, 60, 255};
+    float dx = j - 31.5f, dy = i - 28.0f;
+    float d = sqrtf(dx * dx + dy * dy);
+    if (d < 13.0f && d > 9.0f) return (Color){210, 170, 60, 255};
+    if (d <= 9.0f) return (Color){110, 50, 150, 255}; //morado como la mascara
+    return multiplicar_color((Color){150, 25, 30, 255}, 0.9f + 0.15f * ruido(i, j));
+}
+
+//Alfombra: roja con rombos dorados muy tenues
+static Color pixel_alfombra(int i, int j)
+{
+    int x = abs(j - 32), y = abs(i - 32);
+    float k = 0.9f + 0.1f * ruido(i, j);
+    if (x + y == 20 || x + y == 21) return (Color){170, 120, 50, 255};
+    return multiplicar_color((Color){130, 20, 28, 255}, k);
+}
+
 static void cargar_texturas_mapa(void)
 {
     tex_piedra = generar_textura(TEX_MAPA, pixel_piedra);
     tex_madera = generar_textura(TEX_MAPA, pixel_madera);
     tex_pasto = generar_textura(TEX_MAPA, pixel_pasto);
     tex_losa = generar_textura(TEX_MAPA, pixel_losa);
+    tex_hojas = generar_textura(TEX_MAPA, pixel_hojas);
+    tex_estandarte = generar_textura(TEX_MAPA, pixel_estandarte);
+    tex_alfombra = generar_textura(TEX_MAPA, pixel_alfombra);
 }
 
 static void descargar_texturas_mapa(void)
@@ -315,6 +356,9 @@ static void descargar_texturas_mapa(void)
     UnloadTexture(tex_madera);
     UnloadTexture(tex_pasto);
     UnloadTexture(tex_losa);
+    UnloadTexture(tex_hojas);
+    UnloadTexture(tex_estandarte);
+    UnloadTexture(tex_alfombra);
 }
 
 
@@ -489,9 +533,19 @@ void entrar_nivel(Nivel *n)
     luz_quitar_antorchas();
     for (int i = 0; i < n->num_antorchas; i++)
     {
-        Antorcha a = n->antorchas[i];
+        EnMuro a = n->antorchas[i];
         Vector3 p = {a.pos.x + a.dir.x * 0.3f, a.pos.y + 0.1f, a.pos.z + a.dir.z * 0.3f}; //la luz un poco hacia el cuarto
         luz_agregar_antorcha(p, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD, ANTORCHA_ALCANCE);
+    }
+
+    //Afuera: arboles de adorno alrededor del area de juego, en lugares "al azar" (siempre los mismos por el ruido)
+    num_arboles_fondo = 0;
+    for (int k = 0; !n->interior && k < 400 && num_arboles_fondo < NUM_ARBOLES_FONDO; k++)
+    {
+        float x = (ruido(k, 11) - 0.5f) * (n->ancho + 2 * MARGEN_FONDO - 4);
+        float z = (ruido(k, 23) - 0.5f) * (n->largo + 2 * MARGEN_FONDO - 4);
+        int fuera = fabsf(x) > n->ancho / 2.0f + 1.5f || z > n->largo / 2.0f + 1.0f; //no adentro del castillo
+        if (fuera) arboles_fondo[num_arboles_fondo++] = (Vector3){x, 0.0f, z};
     }
 
     camara.target = (Vector3){heroe.pos.x, 0.0f, heroe.pos.z};
@@ -700,7 +754,7 @@ void actualizar_exploracion(float dt)
 
 
 //Antorcha en el muro: soporte de fierro y la flama (la flama no usa luz porque ella es la luz)
-void dibujar_antorcha(const Antorcha *a)
+void dibujar_antorcha(const EnMuro *a)
 {
     Color fierro = {60, 60, 66, 255};
     rlPushMatrix();
@@ -785,6 +839,124 @@ void dibujar_escalera(Vector3 pos, Vector3 dir)
     rlPopMatrix();
 }
 
+//Maceta de piedra con un arbusto
+void dibujar_maceta(Vector3 p)
+{
+    luz_cilindro((Vector3){p.x, 0.0f, p.z}, 0.28f, 0.36f, 0.45f, tex_losa, WHITE, MAT_PIEDRA);
+    luz_cilindro((Vector3){p.x, 0.45f, p.z}, 0.4f, 0.4f, 0.08f, tex_losa, WHITE, MAT_PIEDRA); //la orilla
+    luz_esfera((Vector3){p.x, 0.72f, p.z}, (Vector3){0.36f, 0.3f, 0.36f}, tex_hojas, WHITE, MAT_TELA);
+}
+//Arbol: tronco y tres esferas de hojas
+void dibujar_arbol(Vector3 p)
+{
+    luz_cilindro((Vector3){p.x, 0.0f, p.z}, 0.15f, 0.1f, 1.2f, tex_madera, (Color){150, 120, 100, 255}, MAT_CUERO);
+    luz_esfera((Vector3){p.x, 1.45f, p.z}, (Vector3){0.65f, 0.5f, 0.65f}, tex_hojas, WHITE, MAT_TELA);
+    luz_esfera((Vector3){p.x + 0.15f, 1.9f, p.z - 0.1f}, (Vector3){0.45f, 0.4f, 0.45f}, tex_hojas, WHITE, MAT_TELA);
+    luz_esfera((Vector3){p.x - 0.25f, 1.65f, p.z + 0.2f}, (Vector3){0.35f, 0.3f, 0.35f}, tex_hojas, WHITE, MAT_TELA);
+}
+
+//Columna: base, el cuerpo redondo y el capitel
+void dibujar_columna(const Pared *p)
+{
+    float alto = p->tam.y;
+    luz_caja((Vector3){p->centro.x, 0.08f, p->centro.z}, (Vector3){0.8f, 0.16f, 0.8f}, tex_losa, WHITE, MAT_PIEDRA);
+    luz_cilindro((Vector3){p->centro.x, 0.16f, p->centro.z}, 0.28f, 0.26f, alto - 0.32f, tex_losa, WHITE, MAT_PIEDRA);
+    luz_caja((Vector3){p->centro.x, alto - 0.08f, p->centro.z}, (Vector3){0.8f, 0.16f, 0.8f}, tex_losa, WHITE, MAT_PIEDRA);
+}
+
+//Torre de esquina: cuadrada, mas ancha y alta que los muros, con almenas en los 4 lados
+void dibujar_torre(Vector3 centro, float alto)
+{
+    float lado = 1.8f;
+    luz_caja((Vector3){centro.x, alto / 2, centro.z}, (Vector3){lado, alto, lado}, tex_piedra, WHITE, MAT_PIEDRA);
+    for (int k = 0; k < 3; k++)
+    {
+        float d = -lado / 2 + 0.25f + k * (lado - 0.5f) / 2; //3 almenas por lado
+        luz_caja((Vector3){centro.x + d, alto + 0.22f, centro.z - lado / 2 + 0.2f}, (Vector3){0.5f, 0.45f, 0.4f}, tex_piedra, WHITE, MAT_PIEDRA);
+        luz_caja((Vector3){centro.x + d, alto + 0.22f, centro.z + lado / 2 - 0.2f}, (Vector3){0.5f, 0.45f, 0.4f}, tex_piedra, WHITE, MAT_PIEDRA);
+        luz_caja((Vector3){centro.x - lado / 2 + 0.2f, alto + 0.22f, centro.z + d}, (Vector3){0.4f, 0.45f, 0.5f}, tex_piedra, WHITE, MAT_PIEDRA);
+        luz_caja((Vector3){centro.x + lado / 2 - 0.2f, alto + 0.22f, centro.z + d}, (Vector3){0.4f, 0.45f, 0.5f}, tex_piedra, WHITE, MAT_PIEDRA);
+    }
+}
+//Almenas: los cuadros de arriba de un muro alto (uno si y uno no), a lo largo de su lado mas largo
+void dibujar_almenas(Vector3 centro, Vector3 tam)
+{
+    float arriba = centro.y + tam.y / 2;
+    int en_x = tam.x >= tam.z;
+    float largo = en_x ? tam.x : tam.z;
+    float inicio = en_x ? centro.x - tam.x / 2 : centro.z - tam.z / 2;
+    for (float d = inicio; d + 0.5f <= inicio + largo + 0.01f; d += 1.0f)
+    {
+        if (en_x) luz_caja((Vector3){d + 0.25f, arriba + 0.22f, centro.z}, (Vector3){0.5f, 0.45f, tam.z}, tex_piedra, WHITE, MAT_PIEDRA);
+        else luz_caja((Vector3){centro.x, arriba + 0.22f, d + 0.25f}, (Vector3){tam.x, 0.45f, 0.5f}, tex_piedra, WHITE, MAT_PIEDRA);
+    }
+}
+//Estandarte colgado del muro; se mece poquito
+void dibujar_estandarte(const EnMuro *e)
+{
+    float meneo = sinf((float)GetTime() * 1.5f + e->pos.x) * 3.0f;
+    rlPushMatrix();
+        rlTranslatef(e->pos.x, e->pos.y, e->pos.z);
+        rlRotatef(atan2f(e->dir.x, e->dir.z) * RAD2DEG, 0, 1, 0);
+        luz_caja((Vector3){0, 0, 0}, (Vector3){0.8f, 0.05f, 0.05f}, (Texture2D){0}, (Color){60, 60, 66, 255}, MAT_ACERO); //el palo
+        rlRotatef(meneo, 1, 0, 0);
+        luz_caja((Vector3){0, -0.7f, 0.02f}, (Vector3){0.65f, 1.3f, 0.03f}, tex_estandarte, WHITE, MAT_TELA);
+    rlPopMatrix();
+}
+
+//El castillo detras de la fachada: un bloque de piedra con muros a los lados y torres atras,
+//para que del otro lado de la puerta no se vea pasto
+void dibujar_castillo(const Nivel *n)
+{
+    float fondo = PROFUNDIDAD_CASTILLO;
+    float frente = -n->largo / 2.0f; //la orilla de atras de la fila de la fachada
+    float izq = -n->ancho / 2.0f, der = n->ancho / 2.0f;
+    float zc = frente - fondo / 2;
+
+    //El cuerpo del castillo y su techo de losas (un poco abajo de la fachada para que asomen las almenas)
+    luz_caja_baldosa((Vector3){0, ALTO_CASTILLO / 2, zc}, (Vector3){(float)n->ancho, ALTO_CASTILLO, fondo}, tex_piedra, WHITE, MAT_PIEDRA, 2.0f);
+    luz_caja_baldosa((Vector3){0, ALTO_CASTILLO + 0.05f, zc}, (Vector3){n->ancho - 2.0f, 0.1f, fondo - 2.0f}, tex_losa, WHITE, MAT_PIEDRA, 2.0f);
+
+    //Muros de los lados y de atras, a la altura de la fachada, con almenas
+    Vector3 muros[3][2] = {
+        {{izq + 0.5f, 2.0f, zc}, {1.0f, 4.0f, fondo}},
+        {{der - 0.5f, 2.0f, zc}, {1.0f, 4.0f, fondo}},
+        {{0.0f, 2.0f, frente - fondo + 0.5f}, {(float)n->ancho, 4.0f, 1.0f}}
+    };
+    for (int i = 0; i < 3; i++)
+    {
+        luz_caja_baldosa(muros[i][0], muros[i][1], tex_piedra, WHITE, MAT_PIEDRA, 1.0f);
+        dibujar_almenas(muros[i][0], muros[i][1]);
+    }
+
+    //Torres en las esquinas de atras
+    dibujar_torre((Vector3){izq + 0.5f, 0, frente - fondo + 0.5f}, 5.5f);
+    dibujar_torre((Vector3){der - 0.5f, 0, frente - fondo + 0.5f}, 5.5f);
+}
+
+//El fondo detras del nivel: cielo y pasto alrededor afuera; adentro el resto del castillo (muros a la altura de arriba)
+void dibujar_fondo_3d(const Nivel *n)
+{
+    float ancho = n->ancho + 2 * MARGEN_FONDO, largo = n->largo + 2 * MARGEN_FONDO;
+    if (n->interior) ancho = n->ancho + 2 * MARGEN_FONDO_INTERIOR;
+    if (!n->interior)
+    {
+        luz_caja_baldosa((Vector3){0.0f, -0.05f, 0.0f}, (Vector3){ancho, 0.1f, largo}, tex_pasto, WHITE, MAT_PASTO, 2.0f);
+        for (int i = 0; i < num_arboles_fondo; i++) dibujar_arbol(arboles_fondo[i]);
+        if (n->tiene_castillo) dibujar_castillo(n);
+        return;
+    }
+
+    //Adentro: 4 bloques de muro alrededor del nivel, como si el castillo siguiera
+    Color oscuro = {120, 115, 110, 255};
+    float m = MARGEN_FONDO_INTERIOR, a = 1.5f;
+    luz_caja_baldosa((Vector3){0, a / 2, -n->largo / 2.0f - m / 2}, (Vector3){ancho, a, m}, tex_piedra, oscuro, MAT_PIEDRA, 2.0f);
+    luz_caja_baldosa((Vector3){0, a / 2,  n->largo / 2.0f + m / 2}, (Vector3){ancho, a, m}, tex_piedra, oscuro, MAT_PIEDRA, 2.0f);
+    luz_caja_baldosa((Vector3){-n->ancho / 2.0f - m / 2, a / 2, 0}, (Vector3){m, a, (float)n->largo}, tex_piedra, oscuro, MAT_PIEDRA, 2.0f);
+    luz_caja_baldosa((Vector3){ n->ancho / 2.0f + m / 2, a / 2, 0}, (Vector3){m, a, (float)n->largo}, tex_piedra, oscuro, MAT_PIEDRA, 2.0f);
+}
+
+
 //HUD
 //Corazon con dos circulos y un triangulo
 void dibujar_corazon(float x, float y, float tam, Color color)
@@ -840,24 +1012,45 @@ void dibujar_exploracion(void)
 {
     Nivel *n = nivel_actual;
 
+    //Cielo afuera, oscuridad morada adentro (degradado de arriba hacia abajo)
+    if (n->interior) DrawRectangleGradientV(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){28, 22, 38, 255}, (Color){8, 6, 12, 255});
+    else DrawRectangleGradientV(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){120, 175, 230, 255}, (Color){215, 230, 240, 255});
+
     BeginMode3D(camara);
+
+        dibujar_fondo_3d(n);
 
         //El piso segun el nivel: pasto afuera, losas o madera adentro
         Vector3 tam_piso = {(float)n->ancho, 0.1f, (float)n->largo};
         if (n->piso == PISO_PIEDRA) luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_losa, WHITE, MAT_PIEDRA);
         else if (n->piso == PISO_MADERA) luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_madera, (Color){200, 185, 170, 255}, MAT_CUERO);
-        else luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_pasto, WHITE, MAT_PASTO);
+        else if (n->interior) luz_caja((Vector3){0.0f, -0.05f, 0.0f}, tam_piso, tex_pasto, WHITE, MAT_PASTO); //afuera el pasto ya lo puso el fondo
+
+        for (int i = 0; i < n->num_alfombra; i++)
+        {
+            Vector3 c = n->alfombra[i];
+            luz_caja((Vector3){c.x, 0.01f, c.z}, (Vector3){1.0f, 0.02f, 1.0f}, tex_alfombra, WHITE, MAT_TELA);
+        }
 
         for (int i = 0; i < n->num_paredes; i++)
         {
             const Pared *p = &n->paredes[i];
             if (p->tipo == PARED_REJA) dibujar_reja(p);
             else if (p->tipo == PARED_PUERTA) dibujar_puerta(p, n->dir_salida);
+            else if (p->tipo == PARED_MACETA) dibujar_maceta(p->centro);
+            else if (p->tipo == PARED_ARBOL) dibujar_arbol((Vector3){p->centro.x, 0.0f, p->centro.z});
+            else if (p->tipo == PARED_COLUMNA) dibujar_columna(p);
+            else if (p->tipo == PARED_TORRE) dibujar_torre(p->centro, p->tam.y);
             else if (p->tipo == PARED_MADERA) luz_caja(p->centro, p->tam, tex_madera, p->color, MAT_CUERO);
-            else luz_caja(p->centro, p->tam, tex_piedra, p->color, MAT_PIEDRA);
+            else
+            {
+                luz_caja(p->centro, p->tam, tex_piedra, p->color, MAT_PIEDRA);
+                if (p->centro.y + p->tam.y / 2 > 3.0f) dibujar_almenas(p->centro, p->tam); //solo los muros altos de la torre
+            }
         }
 
         for (int i = 0; i < n->num_antorchas; i++) dibujar_antorcha(&n->antorchas[i]);
+        for (int i = 0; i < n->num_estandartes; i++) dibujar_estandarte(&n->estandartes[i]);
         if (n->tiene_salida && n->salida == SALIDA_ESCALERA) dibujar_escalera(n->pos_salida, n->dir_salida);
         if (n->tiene_palanca) dibujar_palanca(n->pos_palanca);
         for (int i = 0; i < n->num_pociones; i++)

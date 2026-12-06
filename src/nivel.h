@@ -6,7 +6,8 @@
     y siempre se avanza al siguiente (nivel = nivel->siguiente), nunca se brinca a la mitad
 
     Letras del mapa:
-    # muro   T muro alto (torre)   A muro con antorcha   C caja   R reja   L palanca
+    # muro   T muro alto (torre)   Q torre de esquina   A muro con antorcha   D muro con estandarte
+    C maceta   Y arbol   K columna   = alfombra   R reja   L palanca
     H heroe  E enemigo   P pocion   S salida (puerta o escalera)   . piso
 */
 
@@ -17,8 +18,10 @@
 
 #define MAX_PAREDES 128
 #define MAX_POCIONES 8
-#define MAX_TEXTO 32
+#define MAX_TEXTO 48
 #define MAX_ANTORCHAS_NIVEL 8
+#define MAX_ESTANDARTES 8
+#define MAX_ALFOMBRA 96
 
 //De que esta hecha una pared
 typedef enum TipoPared
@@ -26,7 +29,11 @@ typedef enum TipoPared
     PARED_PIEDRA,
     PARED_MADERA,
     PARED_REJA, //se abre con la palanca
-    PARED_PUERTA //se abre al vencer al enemigo
+    PARED_PUERTA, //se abre al vencer al enemigo
+    PARED_MACETA,
+    PARED_ARBOL,
+    PARED_COLUMNA,
+    PARED_TORRE //torre de esquina
 } TipoPared;
 
 typedef enum TipoPiso
@@ -42,12 +49,12 @@ typedef enum TipoSalida
     SALIDA_ESCALERA
 } TipoSalida;
 
-//Antorcha colgada en un muro: su posicion y hacia donde ve (hacia el piso libre)
-typedef struct Antorcha
+//Algo colgado en un muro (antorcha o estandarte): su posicion y hacia donde ve (hacia el piso libre)
+typedef struct EnMuro
 {
     Vector3 pos;
     Vector3 dir;
-} Antorcha;
+} EnMuro;
 
 typedef struct Pared
 {
@@ -83,6 +90,7 @@ typedef struct Nivel
     int interior; //1 = dentro del castillo (poca luz de sol)
     Vector3 sol; //de donde viene el sol
     int sol_gira; //1 = el sol da vueltas
+    int tiene_castillo; //1 = hay fachada de torre (T): detras se dibuja el castillo
 
     int ancho, largo; //en celdas
     Pared paredes[MAX_PAREDES];
@@ -97,8 +105,12 @@ typedef struct Nivel
     Vector3 pos_palanca;
     int tiene_palanca;
 
-    Antorcha antorchas[MAX_ANTORCHAS_NIVEL];
+    EnMuro antorchas[MAX_ANTORCHAS_NIVEL];
     int num_antorchas;
+    EnMuro estandartes[MAX_ESTANDARTES];
+    int num_estandartes;
+    Vector3 alfombra[MAX_ALFOMBRA]; //celdas con alfombra (no chocan)
+    int num_alfombra;
 
     Vector3 pociones[MAX_POCIONES];
     int num_pociones;
