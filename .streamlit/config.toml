@@ -1,0 +1,23 @@
+#Configuracion de Streamlit: tema oscuro con las letras del juego (Cinzel para titulos, MedievalSharp para texto)
+#Las letras estan en src/static (licencia SIL Open Font License, ver OFL_*.txt)
+
+[server]
+enableStaticServing = true
+
+[theme]
+base = "dark"
+primaryColor = "#c9a24a"
+backgroundColor = "#17121f"
+secondaryBackgroundColor = "#261d33"
+textColor = "#ece4d4"
+headingFont = "Cinzel"
+font = "MedievalSharp"
+
+[[theme.fontFaces]]
+family = "Cinzel"
+url = "app/static/Cinzel.ttf"
+weight = "400 900"
+
+[[theme.fontFaces]]
+family = "MedievalSharp"
+url = "app/static/MedievalSharp.ttf"

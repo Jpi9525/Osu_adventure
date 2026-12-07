@@ -1,113 +1,111 @@
-//Paso 2: seguridad. Crea los roles y los usuarios de la base osu_adventure
-//Uso (desde la carpeta del proyecto, con la autenticacion TODAVIA apagada):
+//Usuarios de MongoDB: admin_osu (todo) y app_osu (lo usa la pagina)
+//Las cuentas de los jugadores NO son usuarios de MongoDB, esas viven en la coleccion usuarios
+//Antes de prender la autenticacion:
 //    mongosh "mongodb://localhost:27017/?replicaSet=rs0" scripts/02_seguridad.js
-//
-//Las contrasenas NO estan aqui: se leen del archivo .env (que no se sube a GitHub).
-//Se puede correr las veces que sea: si un rol o usuario ya existe, lo actualiza.
-//Despues de correrlo hay que prender la autenticacion (ver README, seccion Seguridad).
+//Ya prendida:
+//    mongosh "mongodb://admin_osu@localhost:27017/?replicaSet=rs0&authSource=admin" scripts/02_seguridad.js
 
 const fs = require("fs");
 
-//Lee el .env a mano (mongosh no lo carga solo): cada renglon CLAVE=valor
-function leerEnv(ruta)
+//Leer las contrasenas del .env
+if (!fs.existsSync(".env"))
 {
-    const valores = {};
-    if (!fs.existsSync(ruta))
-    {
-        print("No existe " + ruta + ". Copia .env.example como .env y pon las contrasenas");
-        quit(1);
-    }
-    for (const renglon of fs.readFileSync(ruta, "utf8").split(/\r?\n/))
-    {
-        const limpio = renglon.trim();
-        if (limpio === "" || limpio.startsWith("#") || !limpio.includes("=")) continue;
-        const i = limpio.indexOf("=");
-        valores[limpio.slice(0, i).trim()] = limpio.slice(i + 1).trim();
-    }
-    return valores;
+    print("No existe el .env, copia .env.example como .env");
+    quit(1);
+}
+const env = {};
+for (const renglon of fs.readFileSync(".env", "utf8").split(/\r?\n/))
+{
+    const limpio = renglon.trim().replace(/^﻿/, ""); //el Bloc de notas a veces pone un BOM
+    if (limpio === "" || limpio.startsWith("#") || !limpio.includes("=")) continue;
+    const i = limpio.indexOf("=");
+    env[limpio.slice(0, i).trim()] = limpio.slice(i + 1).trim();
 }
 
-const env = leerEnv(".env");
-const NOMBRE_BD = env.MONGO_DB || "osu_adventure";
-const bd = db.getSiblingDB(NOMBRE_BD);
-const admin = db.getSiblingDB("admin");
-
-//Revisa que la contrasena exista y no sea la de ejemplo
 function contrasena(clave)
 {
     const valor = env[clave];
-    if (!valor || valor.startsWith("cambia"))
+    if (!valor || valor.startsWith("cambia") || valor.length < 8)
     {
-        print("Falta poner " + clave + " en el .env (no puede ser la de ejemplo)");
-        quit(1);
-    }
-    if (valor.length < 8)
-    {
-        print(clave + " debe tener al menos 8 caracteres");
+        print("Pon " + clave + " en el .env (minimo 8 caracteres)");
         quit(1);
     }
     return valor;
 }
 
-//Crea el rol o, si ya existe, le pone estos privilegios (asi el script se puede volver a correr)
-function crearOActualizarRol(nombre, privilegios, roles)
+const NOMBRE_BD = env.MONGO_DB || "osu_adventure";
+const bd = db.getSiblingDB(NOMBRE_BD);
+const admin = db.getSiblingDB("admin");
+const USUARIO_ADMIN = env.MONGO_ADMIN_USER || "admin_osu";
+const USUARIO_APP = env.MONGO_APP_USER || "app_osu";
+
+
+// 1.- ROL DE LA APP
+//Solo leer y escribir en las colecciones del juego. No puede borrar colecciones ni crear usuarios
+const acciones = ["find", "insert", "update", "remove"];
+const privilegios = [
+    {resource: {db: NOMBRE_BD, collection: "usuarios"}, actions: acciones},
+    {resource: {db: NOMBRE_BD, collection: "niveles"}, actions: acciones},
+    {resource: {db: NOMBRE_BD, collection: "mapas"}, actions: acciones},
+    {resource: {db: NOMBRE_BD, collection: "partidas"}, actions: acciones},
+    {resource: {db: NOMBRE_BD, collection: "audios.files"}, actions: acciones.concat(["createIndex"])}, //GridFS crea sus indices
+    {resource: {db: NOMBRE_BD, collection: "audios.chunks"}, actions: acciones.concat(["createIndex"])}
+];
+if (bd.getRole("rolApp") === null)
 {
-    const existe = bd.getRole(nombre) !== null;
-    if (existe) bd.updateRole(nombre, {privileges: privilegios, roles: roles});
-    else bd.createRole({role: nombre, privileges: privilegios, roles: roles});
-    print((existe ? "Rol actualizado: " : "Rol creado: ") + nombre);
+    bd.createRole({role: "rolApp", privileges: privilegios, roles: []});
+}
+else
+{
+    bd.updateRole("rolApp", {privileges: privilegios, roles: []});
+}
+print("rolApp listo");
+
+
+// 2.- USUARIOS
+//admin_osu vive en la base admin y tiene root
+if (admin.getUser(USUARIO_ADMIN) === null)
+{
+    admin.createUser({user: USUARIO_ADMIN, pwd: contrasena("MONGO_ADMIN_PASS"), roles: [{role: "root", db: "admin"}]});
+}
+else
+{
+    admin.updateUser(USUARIO_ADMIN, {pwd: contrasena("MONGO_ADMIN_PASS"), roles: [{role: "root", db: "admin"}]});
+}
+print("Usuario listo: " + USUARIO_ADMIN + " (root)");
+
+if (bd.getUser(USUARIO_APP) === null)
+{
+    bd.createUser({user: USUARIO_APP, pwd: contrasena("MONGO_APP_PASS"), roles: [{role: "rolApp", db: NOMBRE_BD}]});
+}
+else
+{
+    bd.updateUser(USUARIO_APP, {pwd: contrasena("MONGO_APP_PASS"), roles: [{role: "rolApp", db: NOMBRE_BD}]});
+}
+print("Usuario listo: " + USUARIO_APP + " (rolApp)");
+
+
+// 3.- BORRAR LO VIEJO
+//Usuarios y roles de las versiones anteriores (el admin_osu viejo vivia en osu_adventure, es otro)
+["admin_osu", "analista_osu", "juego_osu", "creador_osu"].forEach(u => {
+    if (bd.getUser(u) !== null)
+    {
+        bd.dropUser(u);
+        print("Usuario viejo borrado: " + u);
+    }
+});
+["rolJuego", "rolCreador"].forEach(r => {
+    if (bd.getRole(r) !== null)
+    {
+        bd.dropRole(r);
+        print("Rol viejo borrado: " + r);
+    }
+});
+//root_osu al final porque puede ser con el que se esta corriendo esto
+if (USUARIO_ADMIN !== "root_osu" && admin.getUser("root_osu") !== null)
+{
+    admin.dropUser("root_osu");
+    print("Usuario viejo borrado: root_osu, ahora entra con " + USUARIO_ADMIN);
 }
 
-function crearOActualizarUsuario(base, usuario, clave, roles)
-{
-    const existe = base.getUser(usuario) !== null;
-    if (existe) base.updateUser(usuario, {pwd: clave, roles: roles});
-    else base.createUser({user: usuario, pwd: clave, roles: roles});
-    print((existe ? "Usuario actualizado: " : "Usuario creado: ") + usuario + " (" + roles.map(r => r.role || r).join(", ") + ")");
-}
-
-//Un privilegio = sobre que coleccion + que acciones se permiten
-function permiso(coleccion, acciones)
-{
-    return {resource: {db: NOMBRE_BD, collection: coleccion}, actions: acciones};
-}
-
-
-//1.- Roles personalizados (principio de minimo privilegio: cada quien solo puede lo que necesita)
-
-//El juego: sube partidas y crea o actualiza al jugador. Lee niveles y descarga canciones del free play.
-//No puede borrar nada ni tocar el catalogo de niveles o canciones
-crearOActualizarRol("rolJuego", [
-    permiso("jugadores", ["find", "insert", "update"]),
-    permiso("partidas", ["find", "insert"]),
-    permiso("niveles", ["find"]),
-    permiso("canciones", ["find", "update"]), //update solo para sumar descargas
-    permiso("audios.files", ["find"]),
-    permiso("audios.chunks", ["find"])
-], []);
-
-//El creador: sube canciones nuevas al free play (la cancion y su audio en GridFS). No ve partidas ni jugadores
-crearOActualizarRol("rolCreador", [
-    permiso("canciones", ["find", "insert", "update", "remove"]),
-    permiso("audios.files", ["find", "insert", "update", "remove", "createIndex"]),
-    permiso("audios.chunks", ["find", "insert", "update", "remove", "createIndex"]),
-    permiso("niveles", ["find"])
-], []);
-
-//El analista: solo lectura de todo (consultas, rankings, estadisticas). Usa el rol que ya trae MongoDB
-//(read) sobre esta base, por eso no hace falta uno personalizado
-
-
-//2.- Usuarios
-
-//El administrador del servidor (root) vive en la base admin. Solo para mantenimiento, no para la app
-crearOActualizarUsuario(admin, env.MONGO_ROOT_USER || "root_osu", contrasena("MONGO_ROOT_PASS"), [{role: "root", db: "admin"}]);
-
-//Los usuarios de la aplicacion viven en osu_adventure (authSource = osu_adventure)
-crearOActualizarUsuario(bd, env.MONGO_ADMIN_USER || "admin_osu", contrasena("MONGO_ADMIN_PASS"), [{role: "dbOwner", db: NOMBRE_BD}]);
-crearOActualizarUsuario(bd, env.MONGO_ANALISTA_USER || "analista_osu", contrasena("MONGO_ANALISTA_PASS"), [{role: "read", db: NOMBRE_BD}]);
-crearOActualizarUsuario(bd, env.MONGO_JUEGO_USER || "juego_osu", contrasena("MONGO_JUEGO_PASS"), [{role: "rolJuego", db: NOMBRE_BD}]);
-crearOActualizarUsuario(bd, env.MONGO_CREADOR_USER || "creador_osu", contrasena("MONGO_CREADOR_PASS"), [{role: "rolCreador", db: NOMBRE_BD}]);
-
-print("");
-print("Listo. Ahora prende la autenticacion (README, seccion Seguridad) y reinicia el servicio de MongoDB");
+print("Listo");
