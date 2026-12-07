@@ -2023,14 +2023,16 @@ void dibujar_menu(void)
 
 
 //Estado: NOMBRE
-//Escribir el nombre: letras, numeros, espacio, - y _ (asi el JSON no necesita escapar nada)
+//Escribir el nombre: letras, numeros y _ (3 a 20), igual que el usuario en la base de datos (pattern ^[A-Za-z0-9_]+$).
+//El espacio se escribe como _ . Asi el JSON tampoco necesita escapar nada
 void actualizar_nombre(void)
 {
     int c = GetCharPressed(); //regresa las teclas escritas en este frame, una por una
     while (c > 0)
     {
-        int valido = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_';
-        if (valido && largo_nombre < MAX_NOMBRE_JUGADOR && !(c == ' ' && largo_nombre == 0))
+        if (c == ' ') c = '_';
+        int valido = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        if (valido && largo_nombre < MAX_NOMBRE_JUGADOR)
         {
             nombre_jugador[largo_nombre++] = (char)c;
             nombre_jugador[largo_nombre] = '\0';
@@ -2049,9 +2051,8 @@ void actualizar_nombre(void)
         return;
     }
 
-    //Enter: quita los espacios del final y empieza la partida
-    while (largo_nombre > 0 && nombre_jugador[largo_nombre - 1] == ' ') nombre_jugador[--largo_nombre] = '\0';
-    if (IsKeyPressed(KEY_ENTER) && largo_nombre > 0)
+    //Enter: empieza la partida (minimo 3 letras, como pide la base de datos)
+    if (IsKeyPressed(KEY_ENTER) && largo_nombre >= MIN_NOMBRE_JUGADOR)
     {
         pila_pop(&pila);
         reiniciar_mundo();
@@ -2074,7 +2075,7 @@ void dibujar_nombre(void)
     if (((int)(GetTime() * 2)) % 2 == 0) DrawText("_", (int)caja.x + 24 + ancho, (int)caja.y + 15, 40, PINK); //cursor que parpadea
 
     DrawText(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja.x + caja.width) - 70, (int)(caja.y + caja.height) + 8, 18, GRAY);
-    const char *ayuda = "Enter: empezar   Esc: regresar";
+    const char *ayuda = largo_nombre >= MIN_NOMBRE_JUGADOR ? "Enter: empezar   Esc: regresar" : "Minimo 3 letras (letras, numeros y _)";
     DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 22) / 2, 440, 22, GRAY);
 }
 

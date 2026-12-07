@@ -6,3 +6,6 @@ build/juego.exe
 # Archivos del sistema
 .DS_Store
 Thumbs.db
+
+# Partidas que exporta el juego (se suben a la base de datos, no al repo)
+partidas/

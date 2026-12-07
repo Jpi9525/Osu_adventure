@@ -9,6 +9,7 @@
 #ifndef PARTIDA_H
 #define PARTIDA_H
 
+#define MIN_NOMBRE_JUGADOR 3 //igual que el usuario en la base de datos
 #define MAX_NOMBRE_JUGADOR 20
 #define MAX_NIVELES_PARTIDA 6 //igual que maxItems del arreglo niveles en la base de datos
 #define CARPETA_PARTIDAS "partidas"

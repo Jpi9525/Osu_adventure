@@ -48,14 +48,7 @@ const char *partida_exportar(int gano, float duracion_seg)
     strftime(fecha_archivo, sizeof(fecha_archivo), "%Y%m%d_%H%M%S", t);
     strftime(fecha_iso, sizeof(fecha_iso), "%Y-%m-%dT%H:%M:%S", t);
 
-    //En el nombre del archivo los espacios se cambian por guion bajo
-    char nombre_archivo[MAX_NOMBRE_JUGADOR + 1];
-    snprintf(nombre_archivo, sizeof(nombre_archivo), "%s", jugador);
-    for (int i = 0; nombre_archivo[i] != '\0'; i++)
-    {
-        if (nombre_archivo[i] == ' ') nombre_archivo[i] = '_';
-    }
-    snprintf(ruta_guardada, sizeof(ruta_guardada), "%s/partida_%s_%s.json", CARPETA_PARTIDAS, nombre_archivo, fecha_archivo);
+    snprintf(ruta_guardada, sizeof(ruta_guardada), "%s/partida_%s_%s.json", CARPETA_PARTIDAS, jugador, fecha_archivo);
 
     FILE *f = fopen(ruta_guardada, "w");
     if (f == NULL)
@@ -64,7 +57,7 @@ const char *partida_exportar(int gano, float duracion_seg)
         return NULL;
     }
 
-    //El nombre no necesita escaparse: en la pantalla del nombre solo se aceptan letras, numeros, espacio, - y _
+    //El nombre no necesita escaparse: en la pantalla del nombre solo se aceptan letras, numeros y _
     fprintf(f, "{\n");
     fprintf(f, "  \"jugador\": \"%s\",\n", jugador);
     fprintf(f, "  \"fecha\": \"%s\",\n", fecha_iso);
