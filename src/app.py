@@ -1,4 +1,5 @@
 import os
+import json
 import time
 import logging
 import streamlit as st
@@ -6,6 +7,7 @@ import pandas as pd
 from dotenv import load_dotenv
 from pymongo import MongoClient
 from pymongo.errors import ServerSelectionTimeoutError, OperationFailure, ConfigurationError
+from registro import ErrorPartida, preparar_partida, registrar_partida   #la regla del puntaje y la transaccion
 
 #Configurar la pagina
 st.set_page_config(
@@ -162,7 +164,48 @@ if pagina == "Inicio":
         permisos.append({"Colección": recurso.get("collection") or "(todas)", "Acciones": ", ".join(sorted(p["actions"]))})
     st.dataframe(pd.DataFrame(permisos), hide_index=True)
 
-# 6.- PAGINAS QUE SIGUEN (siguientes commits)
+# 6.- SUBIR PARTIDA
+#El juego guarda cada partida en partidas/partida_<nombre>_<fecha>.json. Aqui se sube ese archivo:
+#se revisa, se recalcula el puntaje y se guarda con una transaccion (ver registro.py)
+elif pagina == "Subir partida":
+    st.subheader("Subir partida del juego")
+    st.caption("Los archivos están en la carpeta partidas/ del juego.")
+
+    archivos = st.file_uploader("Archivos JSON de partidas", type="json", accept_multiple_files=True)
+
+    if archivos:
+        niveles_validos = {n["_id"] for n in bd.niveles.find({}, {"_id": 1})}
+        listas = []
+        for archivo in archivos:
+            #a) Leer y revisar cada archivo antes de guardar nada
+            try:
+                datos = json.load(archivo)
+                jugador, partida = preparar_partida(datos, niveles_validos)
+            except json.JSONDecodeError:
+                st.error(f"{archivo.name}: no es un JSON válido.")
+                continue
+            except (ErrorPartida, KeyError, ValueError) as error:
+                st.error(f"{archivo.name}: {error}")
+                continue
+
+            #b) Vista previa: el puntaje y la precision ya vienen recalculados
+            st.write(f"**{archivo.name}** — {jugador}, {partida['resultado']}, "
+                     f"{partida['puntaje_total']} puntos ({partida['precision']} %), {partida['duracion_seg']:.0f} s")
+            st.dataframe(pd.DataFrame(partida["niveles"]), hide_index=True)
+            listas.append((archivo.name, jugador, partida))
+
+        #c) Guardar: cada partida en su propia transaccion
+        if listas and st.button(f"Guardar {len(listas)} partida(s)"):
+            for nombre, jugador, partida in listas:
+                try:
+                    partida_id, es_nuevo = registrar_partida(cliente, bd, jugador, partida)
+                    extra = " (jugador nuevo)" if es_nuevo else ""
+                    st.success(f"{nombre}: guardada{extra}.")
+                    bitacora.info("Partida %s guardada por %s", partida_id, usuario)
+                except ErrorPartida as error:
+                    st.error(f"{nombre}: {error}")
+
+# 7.- PAGINAS QUE SIGUEN (siguientes commits)
 else:
     st.subheader(pagina)
     st.info("Esta página se agrega en los siguientes commits.")

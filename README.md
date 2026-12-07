@@ -18,8 +18,9 @@ cd Osu_adventure_BDA
 
 ## Dependencias
 
-- MongoDB Community Server 8.x y mongosh
-- Python 3.11 o 3.12
+- MongoDB Community Server 8.x
+- mongosh (se instala aparte: `winget install MongoDB.Shell`, luego abre una PowerShell nueva)
+- Python 3.11 o superior
 
 ```bash
 pip install -r requirements.txt
@@ -29,9 +30,15 @@ pip install -r requirements.txt
 
 Los pasos van en orden. Los comandos de `mongosh` se corren desde la carpeta del proyecto.
 
+En los comandos aparece la version `8.3`: cambiala por la tuya. Para saberla:
+
+```powershell
+dir "C:\Program Files\MongoDB\Server"
+```
+
 ### 1. Replica set de un nodo (para las transacciones)
 
-Abre `C:\Program Files\MongoDB\Server\8.0\bin\mongod.cfg` como administrador (cambia `8.0` por tu version) y agrega:
+Abre `C:\Program Files\MongoDB\Server\8.3\bin\mongod.cfg` como administrador y agrega:
 
 ```yaml
 replication:
@@ -66,14 +73,21 @@ mongosh "mongodb://localhost:27017/?replicaSet=rs0" scripts/02_seguridad.js
 python scripts/generar_keyfile.py
 ```
 
-Mueve `osu.key` a `C:\Program Files\MongoDB\Server\8.0\osu.key`.
+Muevelo a la carpeta de MongoDB y dale permiso de lectura al servicio (PowerShell como administrador).
+Sin el permiso, el servicio no arranca porque no puede leer el archivo:
+
+```powershell
+Move-Item osu.key "C:\Program Files\MongoDB\Server\8.3\osu.key"
+icacls "C:\Program Files\MongoDB\Server\8.3\osu.key" /reset
+icacls "C:\Program Files\MongoDB\Server\8.3\osu.key" /grant "NETWORK SERVICE:R"
+```
 
 **d)** En `mongod.cfg` agrega (con espacios, no tabuladores):
 
 ```yaml
 security:
   authorization: enabled
-  keyFile: C:\Program Files\MongoDB\Server\8.0\osu.key
+  keyFile: C:\Program Files\MongoDB\Server\8.3\osu.key
 ```
 
 **e)** Reinicia el servicio: `Restart-Service MongoDB`.
@@ -98,6 +112,17 @@ mongosh "mongodb://root_osu@localhost:27017/?replicaSet=rs0&authSource=admin" sc
 ```
 
 En Compass: `mongodb://admin_osu@localhost:27017/osu_adventure?replicaSet=rs0`
+
+### 4. Datos de prueba
+
+Llena la base con 50 jugadores y unas 370 partidas inventadas (siguen las reglas del juego) para que los rankings
+y estadisticas tengan datos. Usa el usuario admin del `.env` y la misma transaccion que la aplicacion:
+
+```bash
+python scripts/03_datos_prueba.py --borrar
+```
+
+`--borrar` primero elimina todas las partidas y jugadores. Sin `--borrar` solo agrega.
 
 ### Roles
 
@@ -124,7 +149,8 @@ En Compass: `mongodb://admin_osu@localhost:27017/osu_adventure?replicaSet=rs0`
 | Error | Causa | Solucion |
 | --- | --- | --- |
 | `security.keyFile is required when authorization is enabled with replica sets` | Falta el keyfile | Pasos 3c y 3d |
-| El servicio no arranca despues de editar `mongod.cfg` | Tabuladores o mala indentacion en el YAML | Usa 2 espacios; revisa `log\mongod.log` |
+| El servicio no arranca despues de editar `mongod.cfg` | Tabuladores en el YAML, la version equivocada en la ruta del keyfile, o el servicio no puede leer el keyfile | Usa 2 espacios; revisa que la ruta tenga tu version; corre los `icacls` del paso 3c; revisa `log\mongod.log` |
+| `mongosh` o `streamlit` no se reconoce | No esta en el PATH | Abre una PowerShell nueva; para Streamlit usa `python -m streamlit` |
 | `Authentication failed` | Usuario o contrasena mal, o `authSource` equivocado | Los usuarios de la app viven en `osu_adventure`; root en `admin` |
 | `requires authentication` / `Unauthorized` | Sin usuario, o el rol no tiene ese permiso | Conectate con el usuario correcto |
 | `Server selection timed out` | Servicio apagado o replica set sin iniciar | `Restart-Service MongoDB`; paso 1 |
@@ -135,15 +161,26 @@ En Compass: `mongodb://admin_osu@localhost:27017/osu_adventure?replicaSet=rs0`
 2. Corre la aplicacion e inicia sesion con alguno de los usuarios:
 
 ```bash
-streamlit run src/app.py
+python -m streamlit run src/app.py
 ```
+
+### Subir partidas del juego
+
+El juego guarda cada partida en su carpeta `partidas/` como `partida_<nombre>_<fecha>.json`.
+Entra con `juego_osu` (o `admin_osu`), abre **Subir partida** y elige uno o varios archivos.
+
+- La aplicacion **vuelve a calcular** el puntaje, la precision y la calificacion con los contadores de cada nivel
+  (no confia en los numeros del archivo).
+- Cada partida se guarda en una **transaccion**: buscar o crear al jugador, insertar la partida y actualizar sus
+  estadisticas. Si algo falla, MongoDB deshace todo.
 
 ## Estructura
 
 | Carpeta | Contenido |
 | --- | --- |
-| `src/` | Aplicacion de Streamlit y logica de conexion y consultas |
-| `scripts/` | Scripts de mongosh: creacion de la base, usuarios, consultas |
+| `src/app.py` | Aplicacion de Streamlit (login, paginas por rol) |
+| `src/registro.py` | Regla del puntaje y la transaccion que guarda una partida |
+| `scripts/` | Creacion de la base, usuarios y roles, keyfile, datos de prueba |
 | `data/` | Generador de datos sinteticos y partidas de ejemplo del juego |
 | `doc/` | Documento final, diagramas y diccionario de datos |
 

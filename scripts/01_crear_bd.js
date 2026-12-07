@@ -192,12 +192,11 @@ print("Indices listos");
 print("\nCargando catalogo de niveles...");
 
 const NIVELES = [
-    {_id: "tutorial", numero: NumberInt(0), nombre: "Tutorial", enemigo: "Guardia novato", bpm: 100, num_notas: NumberInt(28), cancion: "tutorial.ogg", dificultad: "facil"},
-    {_id: "nivel_1", numero: NumberInt(1), nombre: "La entrada del castillo", enemigo: "Guardia", bpm: 120, num_notas: NumberInt(40), cancion: "nivel_1.ogg", dificultad: "normal"},
-    {_id: "nivel_2", numero: NumberInt(2), nombre: "La sala del brujo", enemigo: "Brujo", bpm: 140, num_notas: NumberInt(60), cancion: "nivel_2.ogg", dificultad: "dificil"}
+    {_id: "tutorial", numero: NumberInt(0), nombre: "Tutorial: la entrada del castillo", enemigo: "Guardia novato", bpm: 96, num_notas: NumberInt(32), cancion: "tutorial.ogg", dificultad: "facil"},
+    {_id: "nivel_1", numero: NumberInt(1), nombre: "Nivel 1: dentro del castillo", enemigo: "Guardia mayor", bpm: 138, num_notas: NumberInt(76), cancion: "nivel1.ogg", dificultad: "normal"},
+    {_id: "nivel_2", numero: NumberInt(2), nombre: "Nivel 2: la torre del brujo", enemigo: "Brujo", bpm: 112, num_notas: NumberInt(74), cancion: "nivel2.ogg", dificultad: "dificil"}
 ];
-//nivel_1 y nivel_2 tienen datos provisionales: se actualizan cuando tengamos sus canciones
-
+//Los mismos datos que las partituras del juego (assets/partituras en la rama graficacion)
 NIVELES.forEach(n => bd.niveles.replaceOne({_id: n._id}, n, {upsert: true}));
 print("Niveles en el catalogo: " + bd.niveles.countDocuments());
 
