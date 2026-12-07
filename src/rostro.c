@@ -9,11 +9,15 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include "rostro.h"
+#include "luz.h" //la luz compartida (materiales y piezas con luz)
 
 #define MAX_NOMBRE 24 //maximo numero de caracteres del nombre de un vertice
 #define MAX_TRIANGULOS 512 //maximo numero de triangulos de Delaunay
 #define TEX_TAM 128 //la textura es de 128 x 128
 #define TAM_LIENZO 256 //el lienzo donde se dibuja el rostro es de 256 x 256
+#define COLOR_MASCARA (Color){95, 55, 150, 255} //color base de la mascara (morado)
+#define COLOR_PIEL_BRUJO (Color){170, 150, 135, 255} //piel palida del brujo (la que se ve detras de su mascara negra)
+#define COLOR_SOMBRERO (Color){55, 40, 110, 255} //sombrero y tunica del brujo
 
 
 //1.- Estructura de datos
@@ -589,7 +593,7 @@ static Color pixel_mascara(int i, int j)
     float fy = 2.0f * i / (TEX_TAM - 1) - 1.0f;
 
     int ruido = ((i * 11) ^ (j * 5)) & 15;
-    float r = 95.0f + ruido, g = 55.0f + ruido * 0.5f, b = 150.0f + ruido;
+    float r = COLOR_MASCARA.r + ruido, g = COLOR_MASCARA.g + ruido * 0.5f, b = COLOR_MASCARA.b + ruido;
 
     //Grietas: dos ondas cruzadas; donde casi valen 0 se pinta una linea oscura
     float onda1 = sinf(fx * 9.0f + sinf(fy * 4.0f) * 1.5f);
@@ -611,7 +615,7 @@ static Color pixel_mascara(int i, int j)
 }
 
 //Genera la imagen pixel por pixel y la sube a la tarjeta de video como textura
-static Texture2D generar_textura(int es_mascara)
+static Texture2D generar_textura_rostro(int es_mascara)
 {
     Image img = GenImageColor(TEX_TAM, TEX_TAM, BLACK); //imagen en blanco (formato RGBA de 8 bits)
     Color *pixeles = (Color *)img.data; //acceso directo a sus pixeles
@@ -633,7 +637,7 @@ static Texture2D generar_textura(int es_mascara)
 void rostro_crear(Rostro *r, int es_mascara)
 {
     r->es_mascara = es_mascara;
-    r->textura = generar_textura(es_mascara);
+    r->textura = generar_textura_rostro(es_mascara);
     r->lienzo = LoadRenderTexture(TAM_LIENZO, TAM_LIENZO);
 
     //Arranca serio y ya en su lugar (sin animacion)
@@ -681,28 +685,19 @@ static int es_hueco_boca(int t)
     return dentro;
 }
 
-//Dibuja un elipsoide: una esfera escalada en x, y, z (con rlPushMatrix para no afectar lo demas).
-//Para que no se vea plano, encima va una esfera un poco mas chica y mas clara, corrida hacia la luz:
-//asoma solo del lado iluminado y parece sombreado
-static void elipsoide(Vector3 centro, Vector3 escala, Color color)
+//Elipsoide sin textura pero con luz (usa la esfera de luz.c)
+static void elipsoide(Vector3 centro, Vector3 escala, Color color, MaterialLuz m)
 {
-    Color claro = {(unsigned char)(color.r + (255 - color.r) * 0.12f), (unsigned char)(color.g + (255 - color.g) * 0.12f),
-                   (unsigned char)(color.b + (255 - color.b) * 0.12f), 255};
-    rlPushMatrix();
-        rlTranslatef(centro.x, centro.y, centro.z);
-        rlScalef(escala.x, escala.y, escala.z);
-        DrawSphereEx((Vector3){0, 0, 0}, 1.0f, 16, 16, color);
-        DrawSphereEx((Vector3){-0.06f, 0.08f, 0.04f}, 0.94f, 16, 16, claro);
-    rlPopMatrix();
+    luz_esfera(centro, escala, (Texture2D){0}, color, m);
 }
 
 //Lo que no gira con la cabeza: el cuello y los hombros con hombreras de armadura (y la capa roja asomando)
 static void dibujar_cuerpo_mascara(void)
 {
     DrawCylinderEx((Vector3){0.0f, -0.65f, -0.6f}, (Vector3){0.0f, -1.25f, -0.6f}, 0.34f, 0.42f, 16, (Color){70, 74, 88, 255}); //cuello con la malla de la cofia
-    elipsoide((Vector3){0.0f, -1.35f, -0.9f}, (Vector3){1.3f, 0.45f, 0.3f}, (Color){120, 30, 35, 255}); //la capa detras de los hombros
-    elipsoide((Vector3){ 0.78f, -1.18f, -0.45f}, (Vector3){0.55f, 0.32f, 0.45f}, (Color){120, 122, 130, 255});
-    elipsoide((Vector3){-0.78f, -1.18f, -0.45f}, (Vector3){0.55f, 0.32f, 0.45f}, (Color){120, 122, 130, 255});
+    elipsoide((Vector3){0.0f, -1.35f, -0.9f}, (Vector3){1.3f, 0.45f, 0.3f}, (Color){120, 30, 35, 255}, MAT_TELA); //la capa detras de los hombros
+    elipsoide((Vector3){ 0.78f, -1.18f, -0.45f}, (Vector3){0.55f, 0.32f, 0.45f}, (Color){120, 122, 130, 255}, MAT_ACERO);
+    elipsoide((Vector3){-0.78f, -1.18f, -0.45f}, (Vector3){0.55f, 0.32f, 0.45f}, (Color){120, 122, 130, 255}, MAT_ACERO);
 }
 
 //La cabeza detras de la mascara (gira con ella): la cofia de malla del caballero (la capucha de metal
@@ -710,7 +705,7 @@ static void dibujar_cuerpo_mascara(void)
 static void dibujar_cabeza_mascara(void)
 {
     //La cofia: un elipsoide gris acero mas grande que la mascara, asoma alrededor de ella (arriba y a los lados)
-    elipsoide((Vector3){0.0f, 0.14f, -0.62f}, (Vector3){0.98f, 1.16f, 0.48f}, (Color){78, 82, 96, 255});
+    elipsoide((Vector3){0.0f, 0.14f, -0.62f}, (Vector3){0.98f, 1.16f, 0.48f}, (Color){78, 82, 96, 255}, MAT_MALLA);
 
     //La sombra de la cara: oscura, es lo que se ve por los huecos de los ojos y la boca
     rlPushMatrix();
@@ -719,28 +714,126 @@ static void dibujar_cabeza_mascara(void)
         DrawSphereEx((Vector3){0, 0, 0}, 1.0f, 16, 16, (Color){20, 12, 18, 255});
     rlPopMatrix();
 
-    //Los ojos del heroe: entre la sombra y la mascara, brillan por los huecos
+    //Los ojos del heroe: entre la sombra y la mascara, brillan por los huecos.
+    //La sombra y los ojos no usan luz a proposito: los ojos brillan solos (como si emitieran luz)
     DrawSphere((Vector3){ 0.29f, 0.30f, -0.07f}, 0.06f, (Color){255, 220, 90, 255});
     DrawSphere((Vector3){-0.31f, 0.28f, -0.07f}, 0.06f, (Color){255, 220, 90, 255});
+}
+
+//Centro de un grupo de vertices (con su posicion actual, asi sigue a la expresion)
+static Vector3 centro_de(Rostro *r, int desde, int hasta)
+{
+    Vector3 c = {0, 0, 0};
+    for (int i = desde; i <= hasta; i++)
+    {
+        c.x += r->actual[i].x;
+        c.y += r->actual[i].y;
+        c.z += r->actual[i].z;
+    }
+    int n = hasta - desde + 1;
+    return (Vector3){c.x / n, c.y / n, c.z / n};
+}
+
+//Lo que no gira con la cabeza del brujo: el cuello y la tunica con orilla dorada
+static void dibujar_cuerpo_brujo(void)
+{
+    DrawCylinderEx((Vector3){0.0f, -0.7f, -0.45f}, (Vector3){0.0f, -1.3f, -0.45f}, 0.3f, 0.36f, 16, COLOR_PIEL_BRUJO);
+    elipsoide((Vector3){0.0f, -1.55f, -0.55f}, (Vector3){1.35f, 0.55f, 0.5f}, COLOR_SOMBRERO, MAT_TELA);
+    elipsoide((Vector3){0.0f, -1.2f, -0.45f}, (Vector3){0.55f, 0.18f, 0.4f}, (Color){200, 160, 60, 255}, MAT_ACERO); //el cuello dorado
+}
+
+//Lo que va detras de la mascara negra del brujo: el craneo, las orejas, los ojos y la boca
+static void dibujar_cabeza_brujo(Rostro *r)
+{
+    //El craneo en dos partes: una que sigue la forma de la cara por detras y otra mas atras (la nuca)
+    elipsoide((Vector3){0.0f, 0.0f, -0.38f}, (Vector3){0.78f, 0.95f, 0.38f}, COLOR_PIEL_BRUJO, MAT_CUERO);
+    elipsoide((Vector3){0.0f, 0.05f, -0.7f}, (Vector3){0.75f, 0.95f, 0.5f}, COLOR_PIEL_BRUJO, MAT_CUERO);
+    elipsoide((Vector3){ 0.8f, 0.08f, -0.42f}, (Vector3){0.1f, 0.2f, 0.08f}, COLOR_PIEL_BRUJO, MAT_CUERO); //orejas
+    elipsoide((Vector3){-0.8f, 0.08f, -0.42f}, (Vector3){0.1f, 0.2f, 0.08f}, COLOR_PIEL_BRUJO, MAT_CUERO);
+
+    //Ojos: el blanco asoma por el hueco y la pupila (morada como su magia) va al frente
+    int inicio[2] = {24, 30};
+    for (int o = 0; o < 2; o++)
+    {
+        Vector3 c = centro_de(r, inicio[o], inicio[o] + 5);
+        elipsoide((Vector3){c.x, c.y, c.z - 0.06f}, (Vector3){0.13f, 0.08f, 0.1f}, (Color){235, 230, 220, 255}, MAT_MASCARA);
+        elipsoide((Vector3){c.x, c.y, c.z + 0.03f}, (Vector3){0.06f, 0.06f, 0.02f}, (Color){90, 30, 130, 255}, MAT_MASCARA);
+    }
+
+    //Boca: por el hueco de la mascara se ve su piel, sus labios y los dientes de arriba (sigue a la expresion)
+    Vector3 boca = centro_de(r, 42, 53);
+    Vector3 labio_sup = centro_de(r, 43, 47);
+    elipsoide((Vector3){boca.x, boca.y, boca.z - 0.1f}, (Vector3){0.3f, 0.16f, 0.08f}, COLOR_PIEL_BRUJO, MAT_CUERO);
+    elipsoide((Vector3){boca.x, boca.y, boca.z - 0.05f}, (Vector3){0.2f, 0.07f, 0.06f}, (Color){170, 70, 75, 255}, MAT_MASCARA); //labios
+    elipsoide((Vector3){boca.x, boca.y, boca.z - 0.03f}, (Vector3){0.15f, 0.03f, 0.06f}, (Color){50, 12, 15, 255}, MAT_TELA); //la linea de la boca
+    elipsoide((Vector3){labio_sup.x, labio_sup.y - 0.06f, labio_sup.z - 0.04f}, (Vector3){0.1f, 0.018f, 0.05f}, (Color){240, 235, 220, 255}, MAT_MASCARA); //dientes
+}
+
+//Lo que va enfrente de la cara del brujo: la barba, el bigote y el sombrero de mago
+static void dibujar_adornos_brujo(Rostro *r)
+{
+    Color canas = {210, 210, 215, 255};
+    //Barba: la parte de arriba redonda y abajo un cono que termina en punta (aplastado al frente con rlScalef)
+    elipsoide((Vector3){0.0f, -0.86f, -0.05f}, (Vector3){0.46f, 0.3f, 0.3f}, canas, MAT_TELA);
+    rlPushMatrix();
+        rlTranslatef(0.0f, -1.5f, 0.05f);
+        rlScalef(1.0f, 1.0f, 0.6f);
+        luz_cilindro((Vector3){0, 0, 0}, 0.03f, 0.46f, 0.65f, (Texture2D){0}, canas, MAT_TELA);
+    rlPopMatrix();
+
+    //Cejas grises y pobladas encima de cada ojo (siguen a las cejas de la expresion)
+    int ceja[2] = {14, 19};
+    for (int k = 0; k < 2; k++)
+    {
+        Vector3 c = centro_de(r, ceja[k], ceja[k] + 4);
+        elipsoide((Vector3){c.x, c.y + 0.02f, c.z + 0.04f}, (Vector3){0.2f, 0.05f, 0.06f}, canas, MAT_TELA);
+    }
+
+    //El bigote sigue al labio de arriba (sube y baja con la expresion)
+    Vector3 labio_sup = centro_de(r, 43, 47);
+    elipsoide((Vector3){labio_sup.x + 0.15f, labio_sup.y + 0.07f, labio_sup.z + 0.05f}, (Vector3){0.17f, 0.05f, 0.06f}, canas, MAT_TELA);
+    elipsoide((Vector3){labio_sup.x - 0.15f, labio_sup.y + 0.07f, labio_sup.z + 0.05f}, (Vector3){0.17f, 0.05f, 0.06f}, canas, MAT_TELA);
+
+    //Sombrero: el ala, la cinta dorada y el cono doblado en la punta
+    rlPushMatrix();
+        rlTranslatef(0.0f, 0.78f, -0.3f);
+        rlRotatef(8.0f, 1, 0, 0); //el ala un poco hacia el frente para que se vea desde la camara
+        luz_cilindro((Vector3){0, 0, 0}, 1.2f, 1.2f, 0.06f, (Texture2D){0}, COLOR_SOMBRERO, MAT_TELA);
+        luz_cilindro((Vector3){0, 0.06f, 0}, 0.74f, 0.68f, 0.16f, (Texture2D){0}, (Color){200, 160, 60, 255}, MAT_ACERO);
+        luz_cilindro((Vector3){0, 0.22f, 0}, 0.68f, 0.32f, 0.9f, (Texture2D){0}, COLOR_SOMBRERO, MAT_TELA);
+
+        //Estrellitas en el sombrero (no usan luz para que brillen)
+        DrawSphere((Vector3){0.32f, 0.55f, 0.48f}, 0.05f, (Color){255, 230, 120, 255});
+        DrawSphere((Vector3){-0.28f, 0.8f, 0.36f}, 0.04f, (Color){255, 230, 120, 255});
+        DrawSphere((Vector3){0.05f, 0.95f, 0.32f}, 0.035f, (Color){255, 230, 120, 255});
+
+        rlTranslatef(0.0f, 1.12f, 0.0f);
+        rlRotatef(-35.0f, 0, 0, 1); //la punta se dobla hacia un lado
+        luz_cilindro((Vector3){0, 0, 0}, 0.32f, 0.0f, 0.7f, (Texture2D){0}, COLOR_SOMBRERO, MAT_TELA);
+    rlPopMatrix();
 }
 
 //Dibuja la cabeza (si es la mascara) y la malla del rostro con la matriz que este activa.
 //Asi el mismo dibujo sirve para el retrato del combate y para el caballero del mapa
 void rostro_dibujar_3d(Rostro *r)
 {
-    //La luz viene de arriba a la izquierda y de frente (vector normalizado)
-    const Vector3 LUZ = {-0.42f, 0.55f, 0.72f};
+    MaterialLuz material = r->es_mascara ? MAT_MASCARA : MAT_CUERO; //la mascara brilla como porcelana, la piel no
 
     if (r->es_mascara)
     {
         dibujar_cabeza_mascara(); //lo que esta detras de la mascara: la cofia, la sombra y los ojos
+    }
+    else
+    {
+        dibujar_cabeza_brujo(r); //craneo, orejas, ojos y boca detras de la mascara
+        dibujar_adornos_brujo(r); //barba, bigote y sombrero
     }
 
     rlSetTexture(r->textura.id); //igual que glBindTexture
     rlBegin(RL_TRIANGLES); //igual que glBegin(GL_TRIANGLES)
     for (int t = 0; t < total_triangulos; t++)
     {
-        if (es_hueco_ojo(t) || es_hueco_boca(t)) continue; //los huecos de ojos y boca no se rellenan
+        if (es_hueco_ojo(t) || es_hueco_boca(t)) continue; //los huecos de ojos y boca no se rellenan (las dos son mascaras)
 
         int ids[3] = {malla[t].a, malla[t].b, malla[t].c};
         Vector3 pa = r->actual[ids[0]], pb = r->actual[ids[1]], pc = r->actual[ids[2]];
@@ -753,13 +846,10 @@ void rostro_dibujar_3d(Rostro *r)
         if (largo > 1e-9f) { n.x /= largo; n.y /= largo; n.z /= largo; }
         if (n.z < 0.0f) { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
 
-        //Iluminacion por cara (difusa, como GL_FLAT): ambiente + difusa * max(0, n . luz)
-        float difusa = n.x * LUZ.x + n.y * LUZ.y + n.z * LUZ.z;
-        if (difusa < 0.0f) difusa = 0.0f;
-        float luz = 0.35f + 0.8f * difusa;
-        if (luz > 1.0f) luz = 1.0f;
-        unsigned char g = (unsigned char)(255 * luz);
-        rlColor4ub(g, g, g, 255); //el color multiplica a la textura (como GL_MODULATE)
+        //Iluminacion por cara (como GL_FLAT) con la luz compartida. El color multiplica a la textura (GL_MODULATE)
+        Vector3 centro = {(pa.x + pb.x + pc.x) / 3.0f, (pa.y + pb.y + pc.y) / 3.0f, (pa.z + pb.z + pc.z) / 3.0f};
+        Color c = luz_local(centro, n, material, WHITE);
+        rlColor4ub(c.r, c.g, c.b, 255);
 
         for (int k = 0; k < 3; k++)
         {
@@ -770,7 +860,7 @@ void rostro_dibujar_3d(Rostro *r)
         }
     }
     rlEnd();
-    rlSetTexture(0);
+    rlSetTexture(rlGetTextureIdDefault()); //regresa a la textura blanca (ver usar_textura en luz.c)
 }
 
 //Dibuja el rostro dentro de su lienzo con una camara en perspectiva.
@@ -780,19 +870,24 @@ void rostro_dibujar_en_lienzo(Rostro *r, float giro)
     Camera3D cam = {0};
     cam.position = (Vector3){0.0f, 0.0f, 2.7f};
     cam.target = (Vector3){0.0f, 0.0f, 0.0f};
+    if (!r->es_mascara)
+    {
+        //El brujo necesita mas espacio arriba (sombrero) y abajo (barba): la camara se aleja y sube
+        cam.position = (Vector3){0.0f, 1.0f, 4.5f};
+        cam.target = (Vector3){0.0f, 0.5f, 0.0f};
+    }
     cam.up = (Vector3){0.0f, 1.0f, 0.0f};
     cam.fovy = 45.0f;
     cam.projection = CAMERA_PERSPECTIVE;
 
+    luz_empezar_retrato(); //el retrato usa su propia luz de frente, no la del mapa
     BeginTextureMode(r->lienzo);
         ClearBackground(BLANK); //fondo transparente: se ve el marco del retrato detras
         BeginMode3D(cam);
 
-            //Si es la mascara, primero van los hombros con armadura, el cuello y la capa (no giran)
-            if (r->es_mascara)
-            {
-                dibujar_cuerpo_mascara();
-            }
+            //Primero lo que no gira: hombros con armadura (mascara) o la tunica (brujo)
+            if (r->es_mascara) dibujar_cuerpo_mascara();
+            else dibujar_cuerpo_brujo();
 
             rlPushMatrix(); //igual que glPushMatrix
                 rlRotatef(giro, 0.0f, 1.0f, 0.0f);
@@ -801,4 +896,5 @@ void rostro_dibujar_en_lienzo(Rostro *r, float giro)
 
         EndMode3D();
     EndTextureMode();
+    luz_terminar_retrato();
 }

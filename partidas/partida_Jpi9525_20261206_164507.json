@@ -1,0 +1,14 @@
+{
+  "jugador": "Jpi9525",
+  "fecha": "2026-12-06T16:45:07",
+  "modo": "historia",
+  "resultado": "victoria",
+  "duracion_seg": 200.18,
+  "puntaje_total": 53500,
+  "precision": 97.99,
+  "niveles": [
+    {"nivel_id": "tutorial", "perfectos": 30, "buenos": 2, "fallos": 0, "puntaje": 9200, "precision": 95.83, "calificacion": "S", "tiempo_seg": 55.38, "completado": true},
+    {"nivel_id": "nivel_1", "perfectos": 76, "buenos": 0, "fallos": 0, "puntaje": 22800, "precision": 100.00, "calificacion": "S", "tiempo_seg": 68.99, "completado": true},
+    {"nivel_id": "nivel_2", "perfectos": 71, "buenos": 2, "fallos": 1, "puntaje": 21500, "precision": 96.85, "calificacion": "S", "tiempo_seg": 70.24, "completado": true}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "jugador": "Juan Pablo",
+  "fecha": "2026-12-06T22:26:19",
+  "modo": "historia",
+  "resultado": "victoria",
+  "duracion_seg": 6.18,
+  "puntaje_total": 21000,
+  "precision": 83.33,
+  "niveles": [
+    {"nivel_id": "tutorial", "perfectos": 21, "buenos": 4, "fallos": 2, "puntaje": 6700, "precision": 82.72, "calificacion": "B", "tiempo_seg": 3.15, "completado": true},
+    {"nivel_id": "nivel_1", "perfectos": 22, "buenos": 4, "fallos": 2, "puntaje": 7000, "precision": 83.33, "calificacion": "B", "tiempo_seg": 1.56, "completado": true},
+    {"nivel_id": "nivel_2", "perfectos": 23, "buenos": 4, "fallos": 2, "puntaje": 7300, "precision": 83.91, "calificacion": "B", "tiempo_seg": 1.44, "completado": true}
+  ]
+}
