@@ -92,10 +92,10 @@ rol = cuenta["rol"] if cuenta else "invitado"
 
 # 3.- MENU SEGUN EL ROL
 MENU = {
-    "invitado": ["Inicio", "Perfil", "Mapas"],
-    "jugador": ["Inicio", "Perfil", "Mapas", "Mis partidas"],
-    "creador": ["Inicio", "Perfil", "Mapas", "Mis partidas", "Subir mapa"],
-    "superadmin": ["Inicio", "Perfil", "Mapas", "Mis partidas", "Subir mapa", "Revisar mapas", "Administración"],
+    "invitado": ["Inicio", "Perfil", "Rankings", "Mapas"],
+    "jugador": ["Inicio", "Perfil", "Rankings", "Mapas", "Mis partidas"],
+    "creador": ["Inicio", "Perfil", "Rankings", "Mapas", "Mis partidas", "Subir mapa"],
+    "superadmin": ["Inicio", "Perfil", "Rankings", "Mapas", "Mis partidas", "Subir mapa", "Revisar mapas", "Administración"],
 }
 
 with st.sidebar:
@@ -112,6 +112,21 @@ with st.sidebar:
 #Aviso que sobrevive al st.rerun()
 if "aviso" in st.session_state:
     st.success(st.session_state.pop("aviso"))
+
+
+#Para la pagina de rankings: cada consulta se puede ver con el indice que uso (explain)
+def ver_consulta(coleccion, pipeline):
+    with st.expander("Ver la consulta"):
+        st.code(f"db.{coleccion}.aggregate({json.dumps(pipeline, indent=2, default=str, ensure_ascii=False)})", language="javascript")
+        st.write(f"Índice usado: **{osu.indice_usado(bd, coleccion, pipeline)}**")
+
+
+#Despues del $group se busca el nombre del jugador con $lookup
+def con_nombre(pipeline):
+    return pipeline + [
+        {"$lookup": {"from": "usuarios", "localField": "_id", "foreignField": "_id", "as": "jugador"}},
+        {"$unwind": "$jugador"},
+    ]
 
 
 # 4.- INICIO
@@ -437,3 +452,123 @@ elif pagina == "Administración":
                 bd.niveles.delete_one({"_id": quitar})
                 st.session_state["aviso"] = f"Nivel {quitar} borrado"
                 st.rerun()
+
+
+# 11.- RANKINGS
+elif pagina == "Rankings":
+    st.title("Rankings")
+    tab_nivel, tab_speedrun, tab_mapa, tab_stats = st.tabs(["Por nivel", "Speedrun", "Por mapa", "Estadísticas"])
+
+    #Top 10 de un nivel: el mejor puntaje de cada jugador en ese nivel
+    with tab_nivel:
+        niveles = list(bd.niveles.find().sort("numero", 1))
+        nombres = [n["nombre"] for n in niveles]
+        nivel = niveles[nombres.index(st.selectbox("Nivel", nombres))]
+        pipeline = [
+            {"$match": {"niveles.nivel_id": nivel["_id"]}},
+            {"$unwind": "$niveles"},
+            {"$match": {"niveles.nivel_id": nivel["_id"]}},
+            {"$sort": {"niveles.puntaje": -1}},
+            {"$group": {"_id": "$usuario_id", "puntaje": {"$first": "$niveles.puntaje"},
+                        "precision": {"$first": "$niveles.precision"}, "calificacion": {"$first": "$niveles.calificacion"}}},
+            {"$sort": {"puntaje": -1}},
+            {"$limit": 10},
+        ]
+        filas = []
+        for i, r in enumerate(bd.partidas.aggregate(con_nombre(pipeline))):
+            filas.append({"#": i + 1, "Jugador": r["jugador"]["usuario"], "Puntaje": r["puntaje"],
+                          "Precisión": r["precision"], "Calificación": r["calificacion"]})
+        if filas:
+            st.dataframe(pd.DataFrame(filas), hide_index=True)
+        else:
+            st.info("Nadie ha jugado este nivel")
+        ver_consulta("partidas", pipeline)
+
+    #Los que terminaron la historia mas rapido (el mejor tiempo de cada uno)
+    with tab_speedrun:
+        pipeline = [
+            {"$match": {"modo": "historia", "resultado": "victoria"}},
+            {"$sort": {"duracion_seg": 1}},
+            {"$group": {"_id": "$usuario_id", "tiempo": {"$first": "$duracion_seg"}, "fecha": {"$first": "$fecha"}}},
+            {"$sort": {"tiempo": 1}},
+            {"$limit": 10},
+        ]
+        filas = []
+        for i, r in enumerate(bd.partidas.aggregate(con_nombre(pipeline))):
+            filas.append({"#": i + 1, "Jugador": r["jugador"]["usuario"], "Tiempo": f"{int(r['tiempo'] // 60)}:{int(r['tiempo'] % 60):02d}",
+                          "Fecha": r["fecha"].date()})
+        if filas:
+            st.dataframe(pd.DataFrame(filas), hide_index=True)
+        else:
+            st.info("Nadie ha terminado la historia")
+        ver_consulta("partidas", pipeline)
+
+    #Top 10 de un mapa de la comunidad
+    with tab_mapa:
+        mapas = list(bd.mapas.find({"estado": "aprobado"}, {"titulo": 1, "artista": 1, "dificultad": 1}).sort("titulo", 1))
+        if not mapas:
+            st.info("No hay mapas aprobados")
+        else:
+            nombres = [f"{m['artista']} - {m['titulo']} ({m['dificultad']})" for m in mapas]
+            mapa = mapas[nombres.index(st.selectbox("Mapa", nombres))]
+            pipeline = [
+                {"$match": {"modo": "libre", "mapa_id": mapa["_id"]}},
+                {"$sort": {"puntaje_total": -1}},
+                {"$group": {"_id": "$usuario_id", "puntaje": {"$first": "$puntaje_total"},
+                            "precision": {"$first": "$precision"}, "calificacion": {"$first": "$calificacion"}}},
+                {"$sort": {"puntaje": -1}},
+                {"$limit": 10},
+            ]
+            filas = []
+            for i, r in enumerate(bd.partidas.aggregate(con_nombre(pipeline))):
+                filas.append({"#": i + 1, "Jugador": r["jugador"]["usuario"], "Puntaje": r["puntaje"],
+                              "Precisión": r["precision"], "Calificación": r["calificacion"]})
+            if filas:
+                st.dataframe(pd.DataFrame(filas), hide_index=True)
+            else:
+                st.info("Nadie ha jugado este mapa")
+            ver_consulta("partidas", pipeline)
+
+    with tab_stats:
+        #Que tan dificil es cada nivel: intentos, % completado y precision promedio
+        st.subheader("Dificultad de cada nivel")
+        pipeline = [
+            {"$unwind": "$niveles"},
+            {"$group": {"_id": "$niveles.nivel_id", "intentos": {"$sum": 1},
+                        "completados": {"$sum": {"$cond": ["$niveles.completado", 1, 0]}},
+                        "precision": {"$avg": "$niveles.precision"}}},
+            {"$lookup": {"from": "niveles", "localField": "_id", "foreignField": "_id", "as": "nivel"}},
+            {"$unwind": "$nivel"},
+            {"$sort": {"nivel.numero": 1}},
+        ]
+        filas = []
+        for r in bd.partidas.aggregate(pipeline):
+            filas.append({"Nivel": r["nivel"]["nombre"], "Intentos": r["intentos"],
+                          "% completado": round(r["completados"] * 100 / r["intentos"], 1),
+                          "Precisión promedio": round(r["precision"], 2)})
+        st.dataframe(pd.DataFrame(filas), hide_index=True)
+        ver_consulta("partidas", pipeline)
+
+        #Cuantas S, A, B, C y D hay en todas las partidas
+        st.subheader("Calificaciones")
+        pipeline = [{"$group": {"_id": "$calificacion", "total": {"$sum": 1}}}, {"$sort": {"_id": 1}}]
+        df = pd.DataFrame(list(bd.partidas.aggregate(pipeline)))
+        if not df.empty:
+            df = df.set_index("_id").reindex(["S", "A", "B", "C", "D"], fill_value=0).reset_index()
+            st.plotly_chart(px.bar(df, x="_id", y="total", labels={"_id": "Calificación", "total": "Partidas"}, color_discrete_sequence=["#c9a24a"]))
+        ver_consulta("partidas", pipeline)
+
+        #Jugadores y puntaje por pais
+        st.subheader("Por país")
+        pipeline = [
+            {"$match": {"pais": {"$exists": True}}},
+            {"$group": {"_id": "$pais", "jugadores": {"$sum": 1}, "puntaje": {"$sum": "$estadisticas.puntaje_total"},
+                        "precision": {"$avg": "$estadisticas.precision_promedio"}}},
+            {"$sort": {"puntaje": -1}},
+        ]
+        df = pd.DataFrame(list(bd.usuarios.aggregate(pipeline)))
+        if not df.empty:
+            df = df.rename(columns={"_id": "País", "jugadores": "Jugadores", "puntaje": "Puntaje total", "precision": "Precisión promedio"})
+            df["Precisión promedio"] = df["Precisión promedio"].round(2)
+            st.plotly_chart(px.bar(df, x="País", y="Puntaje total", hover_data=["Jugadores", "Precisión promedio"], color_discrete_sequence=["#c9a24a"]))
+        ver_consulta("usuarios", pipeline)

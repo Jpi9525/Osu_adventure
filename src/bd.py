@@ -296,3 +296,13 @@ def zip_del_mapa(bd, audios, mapa):
         z.writestr("mapa.txt", "\r\n".join(renglones) + "\r\n")
     bd.mapas.update_one({"_id": mapa["_id"]}, {"$inc": {"descargas": 1}})
     return memoria.getvalue()
+
+
+# 5.- EXPLAIN
+#Que indice usa una consulta. Sin indice MongoDB recorre toda la coleccion (COLLSCAN)
+def indice_usado(bd, coleccion, pipeline):
+    plan = bd.command("explain", {"aggregate": coleccion, "pipeline": pipeline, "cursor": {}}, verbosity="queryPlanner")
+    nombres = sorted(set(re.findall(r"'indexName': '([^']+)'", str(plan))))
+    if nombres:
+        return ", ".join(nombres)
+    return "ninguno (COLLSCAN)"
