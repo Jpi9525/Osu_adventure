@@ -8,6 +8,7 @@
 #include "rostro.h" //rostro como grafo (mascara del heroe)
 #include "caballero.h" //el heroe en 3D del mapa
 #include "cinematica.h" //las cinematicas de inicio y final (comic)
+#include "cuenta.h" //entrar con cuenta y subir la partida (puente de Python)
 #include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
 #include "nivel.h" //niveles leidos de .txt en una lista ligada
@@ -232,6 +233,13 @@ static int opcion_menu = 0;
 static char nombre_jugador[MAX_NOMBRE_JUGADOR + 1] = "";
 static int largo_nombre = 0;
 static int nombre_con_cinematica = 0; //1 = despues del nombre va la cinematica de inicio
+static char clave_jugador[64] = ""; //solo mientras se escribe, despues se borra
+static int largo_clave = 0;
+static int campo_nombre = 0; //0 = usuario, 1 = contrasena
+static int hay_puente = 0; //1 = existe puente.txt (se puede entrar con cuenta)
+static int conectando = 0; //1 = en el siguiente frame se llama al puente
+static char error_nombre[256] = "";
+static char mensaje_subida[256] = ""; //si la partida se subio a la cuenta o no
 static float tiempo_partida = 0.0f; //segundos jugados (mapa y combate)
 static float tiempo_nivel = 0.0f; //segundos en el nivel actual
 static const char *archivo_partida = NULL; //ruta del JSON guardado (para mostrarla en el resultado)
@@ -481,6 +489,23 @@ void guardar_resultado_nivel(int gano)
     partida_agregar_nivel(r);
 }
 
+//Con cuenta: el puente sube el JSON a la base de datos. Si falla, el JSON se queda en la compu
+void subir_partida(void)
+{
+    if (!cuenta_activa())
+    {
+        snprintf(mensaje_subida, sizeof(mensaje_subida), "Invitado: la partida solo se guarda en esta compu");
+    }
+    else if (cuenta_subir_partida(archivo_partida))
+    {
+        snprintf(mensaje_subida, sizeof(mensaje_subida), "Subida a tu cuenta: %s", cuenta_mensaje());
+    }
+    else
+    {
+        snprintf(mensaje_subida, sizeof(mensaje_subida), "No se pudo subir (%s), subela despues en la pagina", cuenta_mensaje());
+    }
+}
+
 //Termino la cancion y el heroe sigue vivo: el enemigo desaparece
 void ganar_combate(void)
 {
@@ -501,6 +526,7 @@ void ganar_combate(void)
         cinematica_final = 1;
         cinematica_empezar(1);
         archivo_partida = partida_exportar(1, tiempo_partida); //termino la historia: se guarda la partida
+        subir_partida();
     }
     mostrar_resultado(1, 1);
 }
@@ -511,6 +537,7 @@ void perder_combate(void)
     detener_musica();
     guardar_resultado_nivel(0);
     archivo_partida = partida_exportar(0, tiempo_partida); //perdio: tambien se guarda (cuenta como derrota)
+    subir_partida();
     resultado_enemigo = enemigo_actual->nombre;
     enemigo_actual = NULL;
     pila_vaciar(&pila);
@@ -1044,7 +1071,7 @@ void dibujar_cronometro(void)
 {
     int minutos = (int)tiempo_partida / 60;
     int segundos = (int)tiempo_partida % 60;
-    const char *texto = TextFormat("%s   %02d:%02d", nombre_jugador, minutos, segundos);
+    const char *texto = TextFormat("%s%s   %02d:%02d", nombre_jugador, cuenta_activa() ? "" : " (invitado)", minutos, segundos);
     DrawText(texto, ANCHO_VENTANA - MeasureText(texto, 20) - 110, 12, 20, RAYWHITE); //a la izquierda de los FPS
 }
 
@@ -1900,6 +1927,7 @@ void dibujar_resultado(void)
     {
         const char *guardado = TextFormat("Partida guardada en %s", archivo_partida);
         DrawText(guardado, ANCHO_VENTANA / 2 - MeasureText(guardado, 18) / 2, 560, 18, LIGHTGRAY);
+        DrawText(mensaje_subida, ANCHO_VENTANA / 2 - MeasureText(mensaje_subida, 18) / 2, 585, 18, cuenta_activa() ? GOLD : GRAY);
     }
 
     if (tiempo_resultado >= 1.0f)
@@ -1950,6 +1978,12 @@ void elegir_opcion(int opcion)
     {
         if (primer_nivel == NULL) return; //no se pudieron leer los niveles
         nombre_con_cinematica = (opcion == 0); //"Jugar" se salta la cinematica
+        cuenta_salir();
+        hay_puente = cuenta_hay_puente();
+        campo_nombre = 0;
+        largo_clave = 0;
+        clave_jugador[0] = '\0';
+        error_nombre[0] = '\0';
         pila_push(&pila, ESTADO_NOMBRE);
     }
     else
@@ -2025,45 +2059,98 @@ void dibujar_menu(void)
 
 
 //Estado: NOMBRE
-//Escribir el nombre: letras, numeros y _ (3 a 20), igual que el usuario en la base de datos (pattern ^[A-Za-z0-9_]+$).
-//El espacio se escribe como _ . Asi el JSON tampoco necesita escapar nada
+//Usuario: letras, numeros y _ (3 a 20), igual que en la base de datos (pattern ^[A-Za-z0-9_]+$). El espacio se escribe como _
+//Contrasena: si se deja vacia se juega como invitado (la partida solo se guarda en la compu)
+void empezar_partida(void)
+{
+    memset(clave_jugador, 0, sizeof(clave_jugador)); //la contrasena ya no se necesita aqui
+    largo_clave = 0;
+    pila_pop(&pila);
+    reiniciar_mundo();
+    pila_push(&pila, ESTADO_EXPLORACION);
+    if (nombre_con_cinematica) //la cinematica encima del mapa
+    {
+        pila_push(&pila, ESTADO_CINEMATICA);
+        cinematica_empezar(0);
+    }
+}
+
 void actualizar_nombre(void)
 {
+    //El frame pasado se dibujo "Conectando...", ahora si se llama al puente (tarda un poco)
+    if (conectando)
+    {
+        conectando = 0;
+        if (cuenta_entrar(nombre_jugador, clave_jugador))
+        {
+            empezar_partida();
+        }
+        else
+        {
+            snprintf(error_nombre, sizeof(error_nombre), "%s", cuenta_mensaje());
+        }
+        return;
+    }
+
     int c = GetCharPressed(); //regresa las teclas escritas en este frame, una por una
     while (c > 0)
     {
-        if (c == ' ') c = '_';
-        int valido = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-        if (valido && largo_nombre < MAX_NOMBRE_JUGADOR)
+        error_nombre[0] = '\0'; //al volver a escribir se quita el error
+        if (campo_nombre == 0)
         {
-            nombre_jugador[largo_nombre++] = (char)c;
-            nombre_jugador[largo_nombre] = '\0';
+            if (c == ' ') c = '_';
+            int valido = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+            if (valido && largo_nombre < MAX_NOMBRE_JUGADOR)
+            {
+                nombre_jugador[largo_nombre++] = (char)c;
+                nombre_jugador[largo_nombre] = '\0';
+            }
+        }
+        else if (c > 32 && c < 127 && largo_clave < (int)sizeof(clave_jugador) - 1)
+        {
+            clave_jugador[largo_clave++] = (char)c;
+            clave_jugador[largo_clave] = '\0';
         }
         c = GetCharPressed();
     }
 
-    if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && largo_nombre > 0)
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE))
     {
-        nombre_jugador[--largo_nombre] = '\0';
+        if (campo_nombre == 0 && largo_nombre > 0) nombre_jugador[--largo_nombre] = '\0';
+        if (campo_nombre == 1 && largo_clave > 0) clave_jugador[--largo_clave] = '\0';
+    }
+
+    if ((IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_UP)) && hay_puente)
+    {
+        campo_nombre = 1 - campo_nombre;
     }
 
     if (IsKeyPressed(KEY_ESCAPE))
     {
+        memset(clave_jugador, 0, sizeof(clave_jugador));
+        largo_clave = 0;
         pila_pop(&pila); //regresa al menu
         return;
     }
 
-    //Enter: empieza la partida (minimo 3 letras, como pide la base de datos)
+    //Enter: sin contrasena = invitado, con contrasena = se revisa con el puente
     if (IsKeyPressed(KEY_ENTER) && largo_nombre >= MIN_NOMBRE_JUGADOR)
     {
-        pila_pop(&pila);
-        reiniciar_mundo();
-        pila_push(&pila, ESTADO_EXPLORACION);
-        if (nombre_con_cinematica) //la cinematica encima del mapa
-        {
-            pila_push(&pila, ESTADO_CINEMATICA);
-            cinematica_empezar(0);
-        }
+        error_nombre[0] = '\0';
+        if (largo_clave == 0) empezar_partida();
+        else conectando = 1;
+    }
+}
+
+void dibujar_campo(Rectangle caja, const char *etiqueta, const char *texto, int activo)
+{
+    DrawText(etiqueta, (int)caja.x, (int)caja.y - 30, 24, activo ? RAYWHITE : GRAY);
+    DrawRectangleRec(caja, (Color){20, 12, 28, 255});
+    DrawRectangleLinesEx(caja, 3, activo ? PINK : DARKGRAY);
+    DrawText(texto, (int)caja.x + 20, (int)caja.y + 13, 36, RAYWHITE);
+    if (activo && ((int)(GetTime() * 2)) % 2 == 0) //cursor que parpadea
+    {
+        DrawText("_", (int)caja.x + 24 + MeasureText(texto, 36), (int)caja.y + 13, 36, PINK);
     }
 }
 
@@ -2071,18 +2158,39 @@ void dibujar_nombre(void)
 {
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
     const char *titulo = "Como te llamas, heroe?";
-    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 44) / 2, 200, 44, RAYWHITE);
+    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 44) / 2, 130, 44, RAYWHITE);
 
-    Rectangle caja = {ANCHO_VENTANA / 2.0f - 260, 300, 520, 70};
-    DrawRectangleRec(caja, (Color){20, 12, 28, 255});
-    DrawRectangleLinesEx(caja, 3, PINK);
-    int ancho = MeasureText(nombre_jugador, 40);
-    DrawText(nombre_jugador, (int)caja.x + 20, (int)caja.y + 15, 40, RAYWHITE);
-    if (((int)(GetTime() * 2)) % 2 == 0) DrawText("_", (int)caja.x + 24 + ancho, (int)caja.y + 15, 40, PINK); //cursor que parpadea
+    Rectangle caja_usuario = {ANCHO_VENTANA / 2.0f - 260, 250, 520, 64};
+    dibujar_campo(caja_usuario, "Usuario", nombre_jugador, campo_nombre == 0);
+    DrawText(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja_usuario.x + caja_usuario.width) - 70, (int)(caja_usuario.y + caja_usuario.height) + 8, 18, GRAY);
 
-    DrawText(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja.x + caja.width) - 70, (int)(caja.y + caja.height) + 8, 18, GRAY);
-    const char *ayuda = largo_nombre >= MIN_NOMBRE_JUGADOR ? "Enter: empezar   Esc: regresar" : "Minimo 3 letras (letras, numeros y _)";
-    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 22) / 2, 440, 22, GRAY);
+    //La contrasena se ve como asteriscos
+    if (hay_puente)
+    {
+        char asteriscos[64];
+        for (int i = 0; i < largo_clave; i++) asteriscos[i] = '*';
+        asteriscos[largo_clave] = '\0';
+        Rectangle caja_clave = {ANCHO_VENTANA / 2.0f - 260, 380, 520, 64};
+        dibujar_campo(caja_clave, "Contrasena (vacia = invitado)", asteriscos, campo_nombre == 1);
+    }
+    else
+    {
+        const char *aviso = "Sin puente.txt: solo se puede jugar como invitado";
+        DrawText(aviso, ANCHO_VENTANA / 2 - MeasureText(aviso, 22) / 2, 400, 22, GRAY);
+    }
+
+    const char *ayuda;
+    if (largo_nombre < MIN_NOMBRE_JUGADOR) ayuda = "Minimo 3 letras (letras, numeros y _)";
+    else if (largo_clave > 0) ayuda = "Enter: entrar con tu cuenta   Tab: cambiar campo   Esc: regresar";
+    else ayuda = hay_puente ? "Enter: jugar como invitado   Tab: cambiar campo   Esc: regresar" : "Enter: jugar como invitado   Esc: regresar";
+    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 22) / 2, 500, 22, GRAY);
+
+    if (error_nombre[0] != '\0') DrawText(error_nombre, ANCHO_VENTANA / 2 - MeasureText(error_nombre, 22) / 2, 540, 22, RED);
+    if (conectando)
+    {
+        const char *texto = "Conectando...";
+        DrawText(texto, ANCHO_VENTANA / 2 - MeasureText(texto, 30) / 2, 580, 30, GOLD);
+    }
 }
 
 

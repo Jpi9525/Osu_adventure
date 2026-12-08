@@ -42,6 +42,15 @@ build\build.bat
 sh build/build.sh
 ```
 
+## Jugar con tu cuenta
+
+Si dejas la contrasena vacia juegas como invitado y la partida solo se guarda en `partidas/`.
+Para entrar con tu cuenta (la de la pagina de la rama `bda`), el juego usa el puente `scripts/puente.py` de esa rama:
+
+1. Copia `puente.ejemplo.txt` como `puente.txt` y pon la ruta de tu carpeta de la rama `bda`.
+2. MongoDB tiene que estar prendido.
+3. Al terminar la partida, el puente la sube a tu cuenta. Si no se puede, el JSON se queda en `partidas/` y lo subes despues desde la pagina.
+
 ## Controles
 
 | Tecla | Accion          |

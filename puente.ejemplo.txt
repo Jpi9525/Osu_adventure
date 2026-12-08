@@ -1,0 +1,2 @@
+ruta=C:\Users\TuUsuario\Documents\Osu_adventure_bda
+python=python

@@ -9,3 +9,7 @@ Thumbs.db
 
 # Partidas que exporta el juego (se suben a la base de datos, no al repo)
 partidas/
+
+# Configuracion del puente (ruta de la carpeta bda en cada compu) y su respuesta temporal
+puente.txt
+respuesta_puente.txt
