@@ -57,3 +57,8 @@ Para entrar con tu cuenta (la de la pagina de la rama `bda`), el juego usa el pu
 | ----- | --------------- |
 | W A S D | Moverse       |
 | ESC   | Salir           |
+
+## Creditos
+
+- Fuentes: [Cinzel](https://fonts.google.com/specimen/Cinzel) (titulos) y [MedievalSharp](https://fonts.google.com/specimen/MedievalSharp) (texto), con licencia SIL Open Font License. Sus licencias estan en `assets/fuentes/`.
+- Musica: generada con `tools/generar_canciones.py` a partir de melodias de dominio publico (Beethoven, Grieg y Bach).

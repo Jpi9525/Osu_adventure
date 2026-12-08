@@ -1,6 +1,7 @@
 #include "cinematica.h"
 #include "caballero.h"
 #include "luz.h"
+#include "texto.h"
 #include "rlgl.h"
 #include <math.h>
 #include <stdio.h> //para NULL
@@ -393,8 +394,8 @@ static void escena_partida(float t, int ancho, int alto)
     float a = fminf(fmaxf((t - 2.0f) / 1.5f, 0.0f), 1.0f);
     const char *titulo = "OSU ADVENTURE";
     const char *sub = "La mascara de la mala suerte";
-    DrawText(titulo, ancho / 2 - MeasureText(titulo, 44) / 2, 66, 44, Fade(COLOR_MARCO, a));
-    DrawText(sub, ancho / 2 - MeasureText(sub, 24) / 2, 116, 24, Fade(RAYWHITE, a));
+    texto_dibujar(titulo, ancho / 2 - texto_medir(titulo, 44) / 2, 66, 44, Fade(COLOR_MARCO, a));
+    texto_dibujar(sub, ancho / 2 - texto_medir(sub, 24) / 2, 116, 24, Fade(RAYWHITE, a));
 }
 
 
@@ -482,9 +483,9 @@ static void escena_fin(float t, int ancho, int alto)
 {
     ClearBackground(COLOR_PAGINA);
     float a = fminf(t / 1.5f, 1.0f);
-    DrawText("FIN", ancho / 2 - MeasureText("FIN", 90) / 2, alto / 2 - 70, 90, Fade(COLOR_MARCO, a));
+    texto_dibujar("FIN", ancho / 2 - texto_medir("FIN", 90) / 2, alto / 2 - 70, 90, Fade(COLOR_MARCO, a));
     const char *gracias = "Gracias por jugar";
-    DrawText(gracias, ancho / 2 - MeasureText(gracias, 26) / 2, alto / 2 + 40, 26, Fade(RAYWHITE, a));
+    texto_dibujar(gracias, ancho / 2 - texto_medir(gracias, 26) / 2, alto / 2 + 40, 26, Fade(RAYWHITE, a));
 }
 
 
@@ -613,13 +614,13 @@ void cinematica_dibujar(void)
         {
             int letras = (int)((t - ENTRADA) * LETRAS_POR_SEG);
             const char *texto = TextSubtext(cuadros[i].texto, 0, letras);
-            int ancho = MeasureText(cuadros[i].texto, 22) + 24;
+            int ancho = texto_medir(cuadros[i].texto, 22) + 24;
             DrawRectangle((int)m.x + 12, (int)m.y + 12, ancho, 36, COLOR_GLOBO);
             DrawRectangleLines((int)m.x + 12, (int)m.y + 12, ancho, 36, BLACK);
-            DrawText(texto, (int)m.x + 24, (int)m.y + 20, 22, BLACK);
+            texto_dibujar(texto, (int)m.x + 24, (int)m.y + 20, 22, BLACK);
         }
     }
 
     const char *ayuda = "Enter: siguiente   Esc: saltar";
-    DrawText(ayuda, 1280 / 2 - MeasureText(ayuda, 20) / 2, 680, 20, GRAY);
+    texto_dibujar(ayuda, 1280 / 2 - texto_medir(ayuda, 20) / 2, 680, 20, GRAY);
 }

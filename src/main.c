@@ -9,6 +9,7 @@
 #include "caballero.h" //el heroe en 3D del mapa
 #include "cinematica.h" //las cinematicas de inicio y final (comic)
 #include "cuenta.h" //entrar con cuenta y subir la partida (puente de Python)
+#include "texto.h" //las fuentes Cinzel y MedievalSharp
 #include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
 #include "nivel.h" //niveles leidos de .txt en una lista ligada
@@ -1072,7 +1073,7 @@ void dibujar_cronometro(void)
     int minutos = (int)tiempo_partida / 60;
     int segundos = (int)tiempo_partida % 60;
     const char *texto = TextFormat("%s%s   %02d:%02d", nombre_jugador, cuenta_activa() ? "" : " (invitado)", minutos, segundos);
-    DrawText(texto, ANCHO_VENTANA - MeasureText(texto, 20) - 110, 12, 20, RAYWHITE); //a la izquierda de los FPS
+    texto_dibujar(texto, ANCHO_VENTANA - texto_medir(texto, 20) - 110, 12, 20, RAYWHITE); //a la izquierda de los FPS
 }
 
 //Dibuja el mapa: piso, paredes, objetos, heroe y enemigo
@@ -1136,16 +1137,16 @@ void dibujar_exploracion(void)
 
     EndMode3D();
 
-    DrawText("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
-    DrawText(n->nombre, ANCHO_VENTANA / 2 - MeasureText(n->nombre, 24) / 2, 12, 24, (Color){255, 220, 150, 255});
+    texto_dibujar("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
+    texto_dibujar(n->nombre, ANCHO_VENTANA / 2 - texto_medir(n->nombre, 24) / 2, 12, 24, (Color){255, 220, 150, 255});
 
     //El aviso se desvanece en el ultimo segundo
     if (aviso_tiempo > 0.0f && aviso_texto != NULL)
     {
         float alfa = aviso_tiempo < 1.0f ? aviso_tiempo : 1.0f;
-        int ancho = MeasureText(aviso_texto, 28);
+        int ancho = texto_medir(aviso_texto, 28);
         DrawRectangle(ANCHO_VENTANA / 2 - ancho / 2 - 16, 60, ancho + 32, 44, Fade(BLACK, 0.6f * alfa));
-        DrawText(aviso_texto, ANCHO_VENTANA / 2 - ancho / 2, 68, 28, Fade(RAYWHITE, alfa));
+        texto_dibujar(aviso_texto, ANCHO_VENTANA / 2 - ancho / 2, 68, 28, Fade(RAYWHITE, alfa));
     }
 
     dibujar_hud(20.0f, 45.0f);
@@ -1585,7 +1586,7 @@ void dibujar_retrato(Rectangle r, const char *nombre, Color color_cara, const Ro
         DrawCircle((int)(cx + radio * 0.35f), (int)(cy - radio * 0.15f), radio * 0.12f, BLACK);
     }
 
-    DrawText(nombre, (int)(cx - MeasureText(nombre, 22) / 2), (int)(r.y + r.height - 28), 22, RAYWHITE);
+    texto_dibujar(nombre, (int)(cx - texto_medir(nombre, 22) / 2), (int)(r.y + r.height - 28), 22, RAYWHITE);
 }
 
 //Un circulo con su anillo que se va cerrando
@@ -1609,7 +1610,7 @@ void dibujar_nota(int n)
     DrawRing(pos, radio_anillo - 3, radio_anillo, 0, 360, 40, Fade(RAYWHITE, alpha));
 
     const char *texto = TextFormat("%d", n + 1);
-    DrawText(texto, (int)(pos.x - MeasureText(texto, 40) / 2), (int)(pos.y - 20), 40, Fade(RAYWHITE, alpha));
+    texto_dibujar(texto, (int)(pos.x - texto_medir(texto, 40) / 2), (int)(pos.y - 20), 40, Fade(RAYWHITE, alpha));
 }
 
 //Las notas visibles (de atras para adelante)
@@ -1639,8 +1640,8 @@ void dibujar_juicio(void)
 
     float alpha = 1.0f - t;
     int y = (int)(juicio_pos.y - RADIO_NOTA - 30 - t * 30);
-    int x = (int)(juicio_pos.x - MeasureText(juicio_texto, 30) / 2);
-    DrawText(juicio_texto, x, y, 30, Fade(juicio_color, alpha));
+    int x = (int)(juicio_pos.x - texto_medir(juicio_texto, 30) / 2);
+    texto_dibujar(juicio_texto, x, y, 30, Fade(juicio_color, alpha));
 }
 
 //Retratos, barra del tiempo, notas, ataques y HUD
@@ -1668,7 +1669,7 @@ void dibujar_combate(void)
     int seg = (int)tiempo_combate;
     int seg_total = (int)duracion;
     const char *texto_tiempo = TextFormat("%d:%02d / %d:%02d", seg / 60, seg % 60, seg_total / 60, seg_total % 60);
-    DrawText(texto_tiempo, (int)(barra.x + barra.width / 2 - MeasureText(texto_tiempo, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
+    texto_dibujar(texto_tiempo, (int)(barra.x + barra.width / 2 - texto_medir(texto_tiempo, 20) / 2), (int)barra.y + 2, 20, RAYWHITE);
 
     dibujar_retrato(marco_heroe, "Heroe", (Color){200, 60, 60, 255}, &mascara_heroe);
     if (sacudida_heroe > 0.0f) DrawRectangleRec(marco_heroe, Fade(RED, 0.35f * sacudida_heroe / DURACION_SACUDIDA));
@@ -1690,15 +1691,15 @@ void dibujar_combate(void)
     if (tiempo_combate < tiempo_de_nota(0) - TIEMPO_APARICION)
     {
         const char *aviso = "Preparate...";
-        DrawText(aviso, (int)(AREA_RITMO.x + AREA_RITMO.width / 2 - MeasureText(aviso, 40) / 2), 330, 40, RAYWHITE);
+        texto_dibujar(aviso, (int)(AREA_RITMO.x + AREA_RITMO.width / 2 - texto_medir(aviso, 40) / 2), 330, 40, RAYWHITE);
     }
 
-    DrawText(TextFormat("Perfectos: %d   Bien: %d   Fallos: %d", perfectos, buenos, fallos), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, RAYWHITE);
-    DrawText("Clic / Z / X: picar   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
+    texto_dibujar(TextFormat("Perfectos: %d   Bien: %d   Fallos: %d", perfectos, buenos, fallos), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, RAYWHITE);
+    texto_dibujar("Clic / Z / X: picar   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
 
     if (!musica_cargada)
     {
-        DrawText(TextFormat("No se encontro la cancion: %s", enemigo_actual->partitura->archivo_musica),
+        texto_dibujar(TextFormat("No se encontro la cancion: %s", enemigo_actual->partitura->archivo_musica),
                  (int)AREA_RITMO.x + 15, (int)(AREA_RITMO.y + AREA_RITMO.height) - 35, 20, RED);
     }
 }
@@ -1765,7 +1766,7 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
         if (proporcion > 0.85f)
         {
             const char *texto = "Enemigo derrotado!";
-            DrawText(texto, (int)(cx - MeasureText(texto, 30) / 2), (int)(cy + 35), 30, SKYBLUE);
+            texto_dibujar(texto, (int)(cx - texto_medir(texto, 30) / 2), (int)(cy + 35), 30, SKYBLUE);
         }
     }
     else if (pantalla == 1)
@@ -1783,7 +1784,7 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
         {
             float d = (ciclo - 1.5f) / 0.5f;
             DrawCircleLinesV(pos, RADIO_NOTA + d * 40, Fade(SKYBLUE, 1.0f - d));
-            DrawText("PERFECTO", (int)(cx - MeasureText("PERFECTO", 30) / 2), (int)(cy - RADIO_NOTA - 40 - d * 20), 30, Fade(SKYBLUE, 1.0f - d));
+            texto_dibujar("PERFECTO", (int)(cx - texto_medir("PERFECTO", 30) / 2), (int)(cy - RADIO_NOTA - 40 - d * 20), 30, Fade(SKYBLUE, 1.0f - d));
         }
 
         DrawTriangle((Vector2){cx + 10, cy + 5}, (Vector2){cx + 14, cy + 30}, (Vector2){cx + 28, cy + 22}, RAYWHITE);
@@ -1798,11 +1799,11 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
         for (int i = 0; i < 3; i++)
         {
             float x = cx + (i - 1) * 230;
-            DrawText(nombres[i], (int)(x - MeasureText(nombres[i], 30) / 2), (int)(cy - 60), 30, colores[i]);
+            texto_dibujar(nombres[i], (int)(x - texto_medir(nombres[i], 30) / 2), (int)(cy - 60), 30, colores[i]);
 
             dibujar_corazon_vida(x - 18, cy - 10, 36, medios_que_quedan[i]);
 
-            DrawText(efectos[i], (int)(x - MeasureText(efectos[i], 20) / 2), (int)(cy + 40), 20, LIGHTGRAY);
+            texto_dibujar(efectos[i], (int)(x - texto_medir(efectos[i], 20) / 2), (int)(cy + 40), 20, LIGHTGRAY);
         }
     }
     else if (pantalla == 3)
@@ -1813,7 +1814,7 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
 
         if (medios == 0)
         {
-            DrawText("Perdiste", (int)(cx - MeasureText("Perdiste", 30) / 2), (int)(cy + 35), 30, RED);
+            texto_dibujar("Perdiste", (int)(cx - texto_medir("Perdiste", 30) / 2), (int)(cy + 35), 30, RED);
         }
     }
     else
@@ -1821,7 +1822,7 @@ void dibujar_demo_tutorial(int pantalla, float t, float cx, float cy)
         float latido = fmodf(t, 0.6f) / 0.6f;
         float radio = RADIO_NOTA * (1.0f + 0.25f * (1.0f - latido));
         DrawCircleV((Vector2){cx, cy}, radio, PINK);
-        DrawText("GO", (int)(cx - MeasureText("GO", 40) / 2), (int)(cy - 20), 40, RAYWHITE);
+        texto_dibujar("GO", (int)(cx - texto_medir("GO", 40) / 2), (int)(cy - 20), 40, RAYWHITE);
     }
 }
 
@@ -1840,10 +1841,10 @@ void dibujar_tutorial(void)
     const PantallaTutorial *p = &PANTALLAS_TUTORIAL[pantalla_tutorial];
     float cx = panel.x + panel.width / 2;
 
-    DrawText("TUTORIAL", (int)(cx - MeasureText("TUTORIAL", 20) / 2), (int)panel.y + 20, 20, GRAY);
-    DrawText(p->titulo, (int)(cx - MeasureText(p->titulo, 40) / 2), (int)panel.y + 55, 40, Fade(PINK, alpha));
-    DrawText(p->linea1, (int)(cx - MeasureText(p->linea1, 24) / 2), (int)panel.y + 120, 24, Fade(RAYWHITE, alpha));
-    DrawText(p->linea2, (int)(cx - MeasureText(p->linea2, 24) / 2), (int)panel.y + 155, 24, Fade(RAYWHITE, alpha));
+    texto_dibujar("TUTORIAL", (int)(cx - texto_medir("TUTORIAL", 20) / 2), (int)panel.y + 20, 20, GRAY);
+    texto_dibujar(p->titulo, (int)(cx - texto_medir(p->titulo, 40) / 2), (int)panel.y + 55, 40, Fade(PINK, alpha));
+    texto_dibujar(p->linea1, (int)(cx - texto_medir(p->linea1, 24) / 2), (int)panel.y + 120, 24, Fade(RAYWHITE, alpha));
+    texto_dibujar(p->linea2, (int)(cx - texto_medir(p->linea2, 24) / 2), (int)panel.y + 155, 24, Fade(RAYWHITE, alpha));
 
     dibujar_demo_tutorial(pantalla_tutorial, tiempo_tutorial, cx, panel.y + 320);
 
@@ -1856,7 +1857,7 @@ void dibujar_tutorial(void)
     const char *ayuda = (pantalla_tutorial == NUM_PANTALLAS_TUTORIAL - 1)
         ? "Enter: empezar el combate   Retroceso: anterior"
         : "Enter o clic: siguiente   Retroceso: anterior   S: saltar";
-    DrawText(ayuda, (int)(cx - MeasureText(ayuda, 20) / 2), (int)(panel.y + panel.height - 40), 20, GRAY);
+    texto_dibujar(ayuda, (int)(cx - texto_medir(ayuda, 20) / 2), (int)(panel.y + panel.height - 40), 20, GRAY);
 }
 
 
@@ -1882,8 +1883,8 @@ void dibujar_renglon(const char *nombre, const char *valor, Color color, float y
     if (alpha <= 0.0f) return;
     if (alpha > 1.0f) alpha = 1.0f;
 
-    DrawText(nombre, 420, (int)y, 30, Fade(LIGHTGRAY, alpha));
-    DrawText(valor, 760 - MeasureText(valor, 30), (int)y, 30, Fade(color, alpha));
+    texto_dibujar(nombre, 420, (int)y, 30, Fade(LIGHTGRAY, alpha));
+    texto_dibujar(valor, 760 - texto_medir(valor, 30), (int)y, 30, Fade(color, alpha));
 }
 
 //Victoria o derrota con el puntaje
@@ -1896,13 +1897,13 @@ void dibujar_resultado(void)
     const char *titulo = resultado_gano ? "VICTORIA" : "DERROTA";
     Color color_titulo = resultado_gano ? SKYBLUE : RED;
     int y_titulo = (int)(60 + 30 * t);
-    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 80) / 2, y_titulo, 80, Fade(color_titulo, t));
+    texto_dibujar(titulo, ANCHO_VENTANA / 2 - texto_medir(titulo, 80) / 2, y_titulo, 80, Fade(color_titulo, t));
 
     const char *sub;
     if (!resultado_con_puntos) sub = "Te quedaste sin corazones";
     else if (resultado_gano) sub = TextFormat("Derrotaste a %s", resultado_enemigo);
     else sub = TextFormat("%s te derroto", resultado_enemigo);
-    DrawText(sub, ANCHO_VENTANA / 2 - MeasureText(sub, 28) / 2, 190, 28, Fade(RAYWHITE, t));
+    texto_dibujar(sub, ANCHO_VENTANA / 2 - texto_medir(sub, 28) / 2, 190, 28, Fade(RAYWHITE, t));
 
     if (resultado_con_puntos)
     {
@@ -1918,22 +1919,22 @@ void dibujar_resultado(void)
         {
             if (a > 1.0f) a = 1.0f;
             const char *letra = calcular_calificacion(precision);
-            DrawText("Calificacion", 880 - MeasureText("Calificacion", 24) / 2, 275, 24, Fade(LIGHTGRAY, a));
-            DrawText(letra, 880 - MeasureText(letra, 160) / 2, 310, 160, Fade(PINK, a));
+            texto_dibujar("Calificacion", 880 - texto_medir("Calificacion", 24) / 2, 275, 24, Fade(LIGHTGRAY, a));
+            texto_dibujar(letra, 880 - texto_medir(letra, 160) / 2, 310, 160, Fade(PINK, a));
         }
     }
 
     if (archivo_partida != NULL && tiempo_resultado >= 1.0f)
     {
         const char *guardado = TextFormat("Partida guardada en %s", archivo_partida);
-        DrawText(guardado, ANCHO_VENTANA / 2 - MeasureText(guardado, 18) / 2, 560, 18, LIGHTGRAY);
-        DrawText(mensaje_subida, ANCHO_VENTANA / 2 - MeasureText(mensaje_subida, 18) / 2, 585, 18, cuenta_activa() ? GOLD : GRAY);
+        texto_dibujar(guardado, ANCHO_VENTANA / 2 - texto_medir(guardado, 18) / 2, 560, 18, LIGHTGRAY);
+        texto_dibujar(mensaje_subida, ANCHO_VENTANA / 2 - texto_medir(mensaje_subida, 18) / 2, 585, 18, cuenta_activa() ? GOLD : GRAY);
     }
 
     if (tiempo_resultado >= 1.0f)
     {
         const char *ayuda = resultado_gano ? "Enter: continuar" : "Enter: volver al menu";
-        DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 24) / 2, 600, 24, GRAY);
+        texto_dibujar(ayuda, ANCHO_VENTANA / 2 - texto_medir(ayuda, 24) / 2, 600, 24, GRAY);
     }
 }
 
@@ -1957,10 +1958,10 @@ void dibujar_pausa(void)
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){0, 0, 0, 160});
 
     const char *titulo = "PAUSA";
-    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 60) / 2, 280, 60, PINK);
+    texto_dibujar(titulo, ANCHO_VENTANA / 2 - texto_medir(titulo, 60) / 2, 280, 60, PINK);
 
     const char *ayuda = "P: continuar     M: menu principal";
-    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 24) / 2, 370, 24, RAYWHITE);
+    texto_dibujar(ayuda, ANCHO_VENTANA / 2 - texto_medir(ayuda, 24) / 2, 370, 24, RAYWHITE);
 }
 
 
@@ -2026,10 +2027,10 @@ void actualizar_menu(void)
 void dibujar_menu(void)
 {
     const char *titulo = "OSU ADVENTURE";
-    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 70) / 2, 150, 70, PINK);
+    texto_dibujar(titulo, ANCHO_VENTANA / 2 - texto_medir(titulo, 70) / 2, 150, 70, PINK);
 
     const char *subtitulo = "La mascara de la mala suerte";
-    DrawText(subtitulo, ANCHO_VENTANA / 2 - MeasureText(subtitulo, 24) / 2, 235, 24, LIGHTGRAY);
+    texto_dibujar(subtitulo, ANCHO_VENTANA / 2 - texto_medir(subtitulo, 24) / 2, 235, 24, LIGHTGRAY);
 
     for (int i = 0; i < NUM_OPCIONES; i++)
     {
@@ -2039,22 +2040,22 @@ void dibujar_menu(void)
         DrawRectangleRec(r, elegida ? (Color){90, 60, 140, 255} : (Color){50, 50, 65, 255});
         DrawRectangleLinesEx(r, 2, elegida ? PINK : GRAY);
 
-        int ancho_texto = MeasureText(OPCIONES_MENU[i], 28);
-        DrawText(OPCIONES_MENU[i], (int)(r.x + r.width / 2 - ancho_texto / 2), (int)(r.y + 13), 28, elegida ? PINK : RAYWHITE);
+        int ancho_texto = texto_medir(OPCIONES_MENU[i], 28);
+        texto_dibujar(OPCIONES_MENU[i], (int)(r.x + r.width / 2 - ancho_texto / 2), (int)(r.y + 13), 28, elegida ? PINK : RAYWHITE);
     }
 
     if (juego_terminado)
     {
         const char *fin = "Terminaste la historia!";
-        DrawText(fin, ANCHO_VENTANA / 2 - MeasureText(fin, 28) / 2, 280, 28, GOLD);
+        texto_dibujar(fin, ANCHO_VENTANA / 2 - texto_medir(fin, 28) / 2, 280, 28, GOLD);
     }
     if (primer_nivel == NULL)
     {
         const char *error = "No se encontraron los niveles en assets/niveles/";
-        DrawText(error, ANCHO_VENTANA / 2 - MeasureText(error, 20) / 2, 280, 20, RED);
+        texto_dibujar(error, ANCHO_VENTANA / 2 - texto_medir(error, 20) / 2, 280, 20, RED);
     }
 
-    DrawText("Flechas o mouse para elegir, Enter para aceptar", 10, ALTO_VENTANA - 30, 20, GRAY);
+    texto_dibujar("Flechas o mouse para elegir, Enter para aceptar", 10, ALTO_VENTANA - 30, 20, GRAY);
 }
 
 
@@ -2144,13 +2145,13 @@ void actualizar_nombre(void)
 
 void dibujar_campo(Rectangle caja, const char *etiqueta, const char *texto, int activo)
 {
-    DrawText(etiqueta, (int)caja.x, (int)caja.y - 30, 24, activo ? RAYWHITE : GRAY);
+    texto_dibujar(etiqueta, (int)caja.x, (int)caja.y - 30, 24, activo ? RAYWHITE : GRAY);
     DrawRectangleRec(caja, (Color){20, 12, 28, 255});
     DrawRectangleLinesEx(caja, 3, activo ? PINK : DARKGRAY);
-    DrawText(texto, (int)caja.x + 20, (int)caja.y + 13, 36, RAYWHITE);
+    texto_dibujar(texto, (int)caja.x + 20, (int)caja.y + 14, 34, RAYWHITE); //34 para que salga en MedievalSharp (se ven mayusculas y minusculas)
     if (activo && ((int)(GetTime() * 2)) % 2 == 0) //cursor que parpadea
     {
-        DrawText("_", (int)caja.x + 24 + MeasureText(texto, 36), (int)caja.y + 13, 36, PINK);
+        texto_dibujar("_", (int)caja.x + 24 + texto_medir(texto, 34), (int)caja.y + 14, 34, PINK);
     }
 }
 
@@ -2158,11 +2159,11 @@ void dibujar_nombre(void)
 {
     DrawRectangle(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){35, 20, 45, 255});
     const char *titulo = "Como te llamas, heroe?";
-    DrawText(titulo, ANCHO_VENTANA / 2 - MeasureText(titulo, 44) / 2, 130, 44, RAYWHITE);
+    texto_dibujar(titulo, ANCHO_VENTANA / 2 - texto_medir(titulo, 44) / 2, 130, 44, RAYWHITE);
 
     Rectangle caja_usuario = {ANCHO_VENTANA / 2.0f - 260, 250, 520, 64};
     dibujar_campo(caja_usuario, "Usuario", nombre_jugador, campo_nombre == 0);
-    DrawText(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja_usuario.x + caja_usuario.width) - 70, (int)(caja_usuario.y + caja_usuario.height) + 8, 18, GRAY);
+    texto_dibujar(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja_usuario.x + caja_usuario.width) - 70, (int)(caja_usuario.y + caja_usuario.height) + 8, 18, GRAY);
 
     //La contrasena se ve como asteriscos
     if (hay_puente)
@@ -2176,20 +2177,20 @@ void dibujar_nombre(void)
     else
     {
         const char *aviso = "Sin puente.txt: solo se puede jugar como invitado";
-        DrawText(aviso, ANCHO_VENTANA / 2 - MeasureText(aviso, 22) / 2, 400, 22, GRAY);
+        texto_dibujar(aviso, ANCHO_VENTANA / 2 - texto_medir(aviso, 22) / 2, 400, 22, GRAY);
     }
 
     const char *ayuda;
     if (largo_nombre < MIN_NOMBRE_JUGADOR) ayuda = "Minimo 3 letras (letras, numeros y _)";
     else if (largo_clave > 0) ayuda = "Enter: entrar con tu cuenta   Tab: cambiar campo   Esc: regresar";
     else ayuda = hay_puente ? "Enter: jugar como invitado   Tab: cambiar campo   Esc: regresar" : "Enter: jugar como invitado   Esc: regresar";
-    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 22) / 2, 500, 22, GRAY);
+    texto_dibujar(ayuda, ANCHO_VENTANA / 2 - texto_medir(ayuda, 22) / 2, 500, 22, GRAY);
 
-    if (error_nombre[0] != '\0') DrawText(error_nombre, ANCHO_VENTANA / 2 - MeasureText(error_nombre, 22) / 2, 540, 22, RED);
+    if (error_nombre[0] != '\0') texto_dibujar(error_nombre, ANCHO_VENTANA / 2 - texto_medir(error_nombre, 22) / 2, 540, 22, RED);
     if (conectando)
     {
         const char *texto = "Conectando...";
-        DrawText(texto, ANCHO_VENTANA / 2 - MeasureText(texto, 30) / 2, 580, 30, GOLD);
+        texto_dibujar(texto, ANCHO_VENTANA / 2 - texto_medir(texto, 30) / 2, 580, 30, GOLD);
     }
 }
 
@@ -2249,6 +2250,7 @@ int main(void)
     rostro_crear(&cara_brujo, 0); //la cara del brujo: mismo grafo, textura gris azulada
     caballero_cargar();
     cinematica_cargar(&mascara_heroe, &cara_brujo);
+    texto_cargar();
     cargar_texturas_mapa();
 
     //Luces del mapa
@@ -2305,6 +2307,7 @@ int main(void)
     partituras_liberar();
     caballero_descargar();
     cinematica_descargar();
+    texto_descargar();
     descargar_texturas_mapa();
     niveles_liberar(primer_nivel);
     CloseAudioDevice();
