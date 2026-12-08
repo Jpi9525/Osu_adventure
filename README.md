@@ -142,12 +142,25 @@ Entra con tu cuenta superadmin, crea una cuenta nueva o entra como invitado.
   partitura, se genera una nota cada 2, 1 o medio beat segun la dificultad.
 - **Mapas**: buscar (indice de texto), escuchar y descargar un `.zip` con `cancion.ogg` y `mapa.txt`.
 
+## Puente con el juego
+
+`scripts/puente.py` es lo que usa el juego (rama `graficacion`) para entrar con una cuenta y subir la partida al terminar.
+El juego le manda el usuario y la contrasena por la entrada estandar y el puente usa las mismas funciones de `src/bd.py`
+(`iniciar_sesion`, `leer_partida` y `registrar_partida`). Se puede probar a mano:
+
+```
+python scripts/puente.py verificar
+```
+
+y escribir el usuario y la contrasena en dos renglones. Contesta `OK rol` o `ERROR mensaje`.
+
 ## Estructura
 
 | Carpeta o archivo | Contenido |
 | --- | --- |
 | `src/app.py` | La pagina: inicio de sesion, menu segun el rol y cada pagina en su seccion |
 | `src/bd.py` | Todo lo que habla con MongoDB: conexion, cuentas, partidas y mapas |
+| `scripts/puente.py` | Lo que usa el juego para entrar con cuenta y subir la partida |
 | `src/static/` | Las letras Cinzel y MedievalSharp (licencia SIL OFL) |
 | `.streamlit/config.toml` | Tema oscuro y letras |
 | `scripts/` | Crear la base, usuarios tecnicos, keyfile y datos de prueba |
