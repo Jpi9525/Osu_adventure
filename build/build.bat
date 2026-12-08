@@ -6,7 +6,7 @@ REM Uso, desde la carpeta del proyecto:  build\build.bat
 cd /d "%~dp0.."
 
 REM Cuando agreguemos mas archivos .c, se ponen aqui uno tras otro.
-set FUENTES=src\main.c src\pila_estados.c src\rostro.c src\caballero.c src\luz.c src\nivel.c src\partitura.c src\partida.c
+set FUENTES=src\main.c src\pila_estados.c src\rostro.c src\caballero.c src\luz.c src\nivel.c src\partitura.c src\partida.c src\cinematica.c
 
 gcc %FUENTES% -o build\juego.exe -O2 -std=c99 -Wall -I build\raylib\include -L build\raylib\lib -lraylib -lopengl32 -lgdi32 -lwinmm
 

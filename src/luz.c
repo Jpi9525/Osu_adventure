@@ -91,6 +91,40 @@ void luz_poner_camara(Vector3 direccion)
     hacia_camara = normalizar(direccion);
 }
 
+//Copia de las luces mientras dura la cinematica
+static float ambiente_guardado;
+static Luz sol_guardado;
+static Luz antorchas_guardadas[MAX_ANTORCHAS];
+static float base_guardada[MAX_ANTORCHAS];
+static int num_guardadas;
+static Vector3 camara_guardada;
+
+void luz_guardar(void)
+{
+    ambiente_guardado = ambiente;
+    sol_guardado = sol;
+    num_guardadas = num_antorchas;
+    for (int i = 0; i < num_antorchas; i++)
+    {
+        antorchas_guardadas[i] = antorchas[i];
+        base_guardada[i] = base_antorcha[i];
+    }
+    camara_guardada = hacia_camara;
+}
+
+void luz_restaurar(void)
+{
+    ambiente = ambiente_guardado;
+    sol = sol_guardado;
+    num_antorchas = num_guardadas;
+    for (int i = 0; i < num_guardadas; i++)
+    {
+        antorchas[i] = antorchas_guardadas[i];
+        base_antorcha[i] = base_guardada[i];
+    }
+    hacia_camara = camara_guardada;
+}
+
 void luz_empezar_retrato(void)
 {
     en_retrato = 1;

@@ -2,6 +2,7 @@
 #include "luz.h" //la luz compartida y las piezas con luz (cajas y esferas)
 #include "rlgl.h"
 #include <math.h>
+#include <stdio.h> //para NULL
 
 #define TEX_CAB 64 //tamaño de las texturas del caballero (64x64 pixeles)
 
@@ -234,7 +235,19 @@ static void dibujar_cabeza(Rostro *mascara)
 
         //La parte de atras de la cabeza (el rostro solo trae la cofia de enfrente porque en el retrato no se ve atras)
         luz_esfera((Vector3){0.0f, 0.12f, -0.95f}, (Vector3){0.95f, 1.1f, 0.7f}, tex_malla, WHITE, MAT_MALLA);
-        rostro_dibujar_3d(mascara); //cofia de enfrente, sombra, ojos y la mascara
+        if (mascara != NULL)
+        {
+            rostro_dibujar_3d(mascara); //cofia de enfrente, sombra, ojos y la mascara
+        }
+        else
+        {
+            //Sin mascara (en la cinematica, antes de la maldicion y al final): la cofia y la cara
+            luz_esfera((Vector3){0.0f, 0.14f, -0.62f}, (Vector3){0.98f, 1.16f, 0.48f}, tex_malla, WHITE, MAT_MALLA);
+            luz_esfera((Vector3){0.0f, -0.08f, -0.22f}, (Vector3){0.62f, 0.78f, 0.42f}, (Texture2D){0}, (Color){225, 180, 150, 255}, MAT_CUERO);
+            DrawSphere((Vector3){ 0.24f, 0.12f, 0.16f}, 0.08f, (Color){40, 30, 30, 255}); //ojos
+            DrawSphere((Vector3){-0.24f, 0.12f, 0.16f}, 0.08f, (Color){40, 30, 30, 255});
+            DrawCube((Vector3){0.0f, -0.38f, 0.17f}, 0.26f, 0.05f, 0.04f, (Color){120, 60, 60, 255}); //boca
+        }
     rlPopMatrix();
 }
 

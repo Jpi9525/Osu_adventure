@@ -7,6 +7,7 @@
 #include "pila_estados.h" //pila de estados del juego
 #include "rostro.h" //rostro como grafo (mascara del heroe)
 #include "caballero.h" //el heroe en 3D del mapa
+#include "cinematica.h" //las cinematicas de inicio y final (comic)
 #include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
 #include "nivel.h" //niveles leidos de .txt en una lista ligada
@@ -498,6 +499,7 @@ void ganar_combate(void)
         pila_push(&pila, ESTADO_MENU);
         pila_push(&pila, ESTADO_CINEMATICA);
         cinematica_final = 1;
+        cinematica_empezar(1);
         archivo_partida = partida_exportar(1, tiempo_partida); //termino la historia: se guarda la partida
     }
     mostrar_resultado(1, 1);
@@ -2057,7 +2059,11 @@ void actualizar_nombre(void)
         pila_pop(&pila);
         reiniciar_mundo();
         pila_push(&pila, ESTADO_EXPLORACION);
-        if (nombre_con_cinematica) pila_push(&pila, ESTADO_CINEMATICA); //la cinematica encima del mapa
+        if (nombre_con_cinematica) //la cinematica encima del mapa
+        {
+            pila_push(&pila, ESTADO_CINEMATICA);
+            cinematica_empezar(0);
+        }
     }
 }
 
@@ -2081,9 +2087,9 @@ void dibujar_nombre(void)
 
 
 //Estado: CINEMATICA
-void actualizar_cinematica(void)
+void actualizar_cinematica(float dt)
 {
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE))
+    if (cinematica_actualizar(dt))
     {
         pila_pop(&pila);
         if (cinematica_final)
@@ -2094,15 +2100,6 @@ void actualizar_cinematica(void)
     }
 }
 
-void dibujar_cinematica(void)
-{
-    const char *aviso = cinematica_final ? "Aqui ira la cinematica final" : "Aqui ira la cinematica";
-    DrawText(aviso, ANCHO_VENTANA / 2 - MeasureText(aviso, 40) / 2, 320, 40, RAYWHITE);
-
-    const char *ayuda = cinematica_final ? "Enter: regresar al menu" : "Enter: continuar";
-    DrawText(ayuda, ANCHO_VENTANA / 2 - MeasureText(ayuda, 20) / 2, 380, 20, GRAY);
-}
-
 
 //Dibuja segun el estado del tope de la pila
 void dibujar_estado(Estado estado)
@@ -2110,7 +2107,7 @@ void dibujar_estado(Estado estado)
     switch (estado)
     {
         case ESTADO_MENU: dibujar_menu(); break;
-        case ESTADO_CINEMATICA: dibujar_cinematica(); break;
+        case ESTADO_CINEMATICA: cinematica_dibujar(); break;
         case ESTADO_EXPLORACION: dibujar_exploracion(); break;
         case ESTADO_COMBATE: dibujar_combate(); break;
         case ESTADO_TUTORIAL: dibujar_tutorial(); break;
@@ -2143,6 +2140,7 @@ int main(void)
     rostro_crear(&mascara_heroe, 1);
     rostro_crear(&cara_brujo, 0); //la cara del brujo: mismo grafo, textura gris azulada
     caballero_cargar();
+    cinematica_cargar(&mascara_heroe, &cara_brujo);
     cargar_texturas_mapa();
 
     //Luces del mapa
@@ -2170,7 +2168,7 @@ int main(void)
         switch (pila_tope(&pila))
         {
             case ESTADO_MENU: actualizar_menu(); break;
-            case ESTADO_CINEMATICA: actualizar_cinematica(); break;
+            case ESTADO_CINEMATICA: actualizar_cinematica(dt); break;
             case ESTADO_EXPLORACION: actualizar_exploracion(dt); break;
             case ESTADO_PAUSA: actualizar_pausa(); break;
             case ESTADO_COMBATE: actualizar_combate(dt); break;
@@ -2198,6 +2196,7 @@ int main(void)
     rostro_destruir(&cara_brujo);
     partituras_liberar();
     caballero_descargar();
+    cinematica_descargar();
     descargar_texturas_mapa();
     niveles_liberar(primer_nivel);
     CloseAudioDevice();

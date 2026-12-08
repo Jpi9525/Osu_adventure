@@ -41,6 +41,8 @@ void luz_quitar_antorchas(void); //al entrar a un nivel se quitan las del anteri
 void luz_agregar_antorcha(Vector3 pos, Color color, float intensidad, float alcance);
 void luz_parpadear_antorchas(float t); //se llama cada frame con el tiempo
 void luz_poner_camara(Vector3 hacia_camara); //direccion hacia la camara (para el brillo)
+void luz_guardar(void); //la cinematica cambia las luces: antes de empezar se guardan
+void luz_restaurar(void); //y al terminar se regresan como estaban
 
 //El retrato del combate tiene su propia camara y su propia luz (de frente). Entre empezar y terminar se usa esa
 void luz_empezar_retrato(void);
