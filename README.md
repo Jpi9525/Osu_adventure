@@ -42,6 +42,28 @@ build\build.bat
 sh build/build.sh
 ```
 
+## Archivos del codigo
+
+| Archivo | Que hace |
+| --- | --- |
+| `main.c` | Abre la ventana, carga todo y corre el ciclo: cada frame actualiza y dibuja el estado que esta arriba de la pila |
+| `juego.h` | Lo que comparten los archivos: constantes, estructuras, variables compartidas (`extern`) y las funciones de cada uno |
+| `pila_estados.c` | La pila de estados (menu, mapa, combate, pausa...) |
+| `exploracion.c` | El mapa: el heroe caminando, choques, objetos, el castillo en 3D y el HUD |
+| `combate.c` | El combate de la historia: musica, espadazo, ataques del enemigo, retratos, ganar y perder |
+| `ritmo.c` | Notas, calificar (perfecto, bien, fallo), puntaje y precision. Lo usan el combate y el modo libre |
+| `pantallas.c` | Tutorial, resultado, pausa, menu y la pantalla del nombre (cuenta o invitado) |
+| `libre.c` | Modo libre: la lista de canciones, la cancion en toda la pantalla y su resultado |
+| `cinematica.c` | Las cinematicas tipo comic (render a textura) |
+| `nivel.c` | Lee los niveles de `.txt` en una lista ligada |
+| `partitura.c` | Lee las partituras de `.txt` en un arreglo de notas |
+| `luz.c` | Iluminacion (sol, antorchas, Blinn-Phong) y piezas con luz |
+| `caballero.c` | El caballero jerarquico del mapa |
+| `rostro.c` | Las caras como grafo (mascara del heroe y cara del brujo) |
+| `partida.c` | El JSON de cada partida |
+| `cuenta.c` | Entrar con cuenta y subir la partida con el puente de Python |
+| `texto.c` | Las fuentes Cinzel y MedievalSharp |
+
 ## Jugar con tu cuenta
 
 Si dejas la contrasena vacia juegas como invitado y la partida solo se guarda en `partidas/`.
