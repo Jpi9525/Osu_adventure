@@ -36,14 +36,19 @@ def main():
         try:
             with open(sys.argv[2], encoding="utf-8") as archivo:
                 datos = json.load(archivo)
-            niveles_validos = [n["_id"] for n in bd.niveles.find()]
-            jugador, partida = osu.leer_partida(datos, niveles_validos)
+            if datos.get("modo") == "libre":
+                jugador, partida = osu.leer_partida_libre(datos, bd)
+            else:
+                niveles_validos = [n["_id"] for n in bd.niveles.find()]
+                jugador, partida = osu.leer_partida(datos, niveles_validos)
             if jugador != cuenta["usuario"]:
                 return "ERROR La partida es de otro jugador"
             osu.registrar_partida(cliente, bd, cuenta["_id"], partida)
             osu.bitacora.info("Partida subida desde el juego: %s", usuario)
             return f"OK {partida['puntaje_total']} puntos, calificacion {partida['calificacion']}"
-        except (OSError, ValueError, KeyError):
+        except ValueError as error:
+            return f"ERROR {error}"
+        except (OSError, KeyError):
             return "ERROR El archivo de la partida no es valido"
         except Exception:
             return "ERROR MongoDB rechazo la partida"

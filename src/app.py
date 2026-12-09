@@ -241,7 +241,8 @@ elif pagina == "Mapas":
     st.audio(audios.open_download_stream(elegido["audio_id"]).read(), format="audio/ogg")
     if st.button("Preparar descarga"):
         datos = osu.zip_del_mapa(bd, audios, bd.mapas.find_one({"_id": elegido["_id"]}))
-        st.download_button("Descargar .zip", datos, file_name=f"{elegido['titulo']}.zip", mime="application/zip")
+        st.download_button("Descargar .zip", datos, file_name=f"{osu.carpeta_del_mapa(elegido)}.zip", mime="application/zip")
+        st.caption("Descomprímelo en la carpeta canciones del juego y búscalo en Modo libre")
 
 
 # 7.- MIS PARTIDAS
@@ -255,7 +256,11 @@ elif pagina == "Mis partidas":
             niveles_validos = [n["_id"] for n in bd.niveles.find()]
             for archivo in archivos:
                 try:
-                    jugador, partida = osu.leer_partida(json.load(archivo), niveles_validos)
+                    datos = json.load(archivo)
+                    if datos.get("modo") == "libre":
+                        jugador, partida = osu.leer_partida_libre(datos, bd)
+                    else:
+                        jugador, partida = osu.leer_partida(datos, niveles_validos)
                     if jugador != cuenta["usuario"] and rol != "superadmin":
                         raise ValueError(f"esta partida es de {jugador}, no tuya")
                     dueno = bd.usuarios.find_one({"usuario": jugador})

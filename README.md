@@ -154,6 +154,12 @@ python scripts/puente.py verificar
 
 y escribir el usuario y la contrasena en dos renglones. Contesta `OK rol` o `ERROR mensaje`.
 
+## Modo libre del juego
+
+En Mapas, "Descargar .zip" da una carpeta con `cancion.ogg` y `mapa.txt` (con el `mapa_id`) que se descomprime en `canciones/`
+del juego. Las partidas del modo libre llegan por el puente o por "Mis partidas" y se validan con `leer_partida_libre`:
+el mapa tiene que estar aprobado y no puede haber mas notas de las que tiene el mapa.
+
 ## Estructura
 
 | Carpeta o archivo | Contenido |

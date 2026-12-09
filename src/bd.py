@@ -10,6 +10,8 @@ import re
 import zipfile
 from datetime import datetime
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from dotenv import load_dotenv
 from gridfs import GridFSBucket
 from pymongo import MongoClient
@@ -159,6 +161,26 @@ def leer_partida(datos, niveles_validos):
     return datos["jugador"], partida
 
 
+#El JSON del modo libre del juego: el mapa tiene que existir y estar aprobado
+#Tampoco se aceptan mas notas de las que tiene el mapa (para que no se pueda editar el archivo)
+def leer_partida_libre(datos, bd):
+    for campo in ["jugador", "fecha", "modo", "mapa_id", "resultado", "duracion_seg", "perfectos", "buenos", "fallos"]:
+        if campo not in datos:
+            raise ValueError(f"Al archivo le falta el campo {campo}")
+    try:
+        mapa = bd.mapas.find_one({"_id": ObjectId(datos["mapa_id"]), "estado": "aprobado"}, {"num_notas": 1})
+    except InvalidId:
+        mapa = None
+    if mapa is None:
+        raise ValueError("Ese mapa no existe o no esta aprobado")
+    p, b, f = int(datos["perfectos"]), int(datos["buenos"]), int(datos["fallos"])
+    if min(p, b, f) < 0 or p + b + f > mapa["num_notas"]:
+        raise ValueError("El numero de notas no cuadra con el mapa")
+    partida = partida_libre(mapa["_id"], p, b, f, datos["duracion_seg"], datos["resultado"] == "victoria",
+                            datetime.fromisoformat(datos["fecha"]))
+    return datos["jugador"], partida
+
+
 #Partida en un mapa de la comunidad (modo libre)
 def partida_libre(mapa_id, perfectos, buenos, fallos, duracion_seg, gano, fecha):
     precision = calcular_precision(perfectos, buenos, fallos)
@@ -282,18 +304,26 @@ def borrar_mapa(cliente, bd, audios, mapa_id):
     return borradas
 
 
-#Zip con cancion.ogg y mapa.txt para la carpeta canciones del juego
+#Nombre de la carpeta del mapa dentro del zip (sin los caracteres que Windows no deja en carpetas)
+def carpeta_del_mapa(mapa):
+    nombre = f"{mapa['artista']} - {mapa['titulo']} ({mapa['dificultad']})"
+    return re.sub(r'[\\/:*?"<>|]', "", nombre)
+
+
+#Zip con una carpeta (cancion.ogg y mapa.txt) para descomprimir en la carpeta canciones del juego
+#mapa_id es para que el juego pueda subir la partida a ese mapa
 def zip_del_mapa(bd, audios, mapa):
     audio = audios.open_download_stream(mapa["audio_id"]).read()
-    renglones = [f"titulo={mapa['titulo']}", f"artista={mapa['artista']}", f"bpm={mapa['bpm']:g}",
-                 f"desfase={mapa['desfase']:g}", "musica=cancion.ogg"]
+    renglones = [f"mapa_id={mapa['_id']}", f"titulo={mapa['titulo']}", f"artista={mapa['artista']}",
+                 f"dificultad={mapa['dificultad']}", f"bpm={mapa['bpm']:g}", f"desfase={mapa['desfase']:g}", "musica=cancion.ogg"]
     for n in mapa["notas"]:
         renglones.append(f"{n['t']:g} {n['x']:g} {n['y']:g}")
 
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w") as z:
-        z.writestr("cancion.ogg", audio)
-        z.writestr("mapa.txt", "\r\n".join(renglones) + "\r\n")
+        carpeta = carpeta_del_mapa(mapa)
+        z.writestr(f"{carpeta}/cancion.ogg", audio)
+        z.writestr(f"{carpeta}/mapa.txt", "\r\n".join(renglones) + "\r\n")
     bd.mapas.update_one({"_id": mapa["_id"]}, {"$inc": {"descargas": 1}})
     return memoria.getvalue()
 
