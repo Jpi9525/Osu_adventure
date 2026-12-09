@@ -20,7 +20,9 @@
 //Un mapa de la carpeta canciones/ (lo que dice el principio de su mapa.txt)
 typedef struct MapaLibre
 {
-    char carpeta[MAX_RUTA];
+    char archivo[MAX_RUTA]; //el .txt de la partitura
+    char carpeta[MAX_RUTA]; //donde esta su cancion (vacia en las del juego)
+    int del_juego; //1 = una de las 3 canciones de la historia
     char mapa_id[32];
     char titulo[64];
     char artista[64];
@@ -51,14 +53,13 @@ static char mensaje_subida[256];
 
 // 1.- LISTA DE CANCIONES
 //Lee lo de arriba del mapa.txt (clave=valor) y cuenta las notas
-static int leer_mapa(MapaLibre *m, const char *carpeta)
+static int leer_mapa(MapaLibre *m, const char *ruta, const char *carpeta)
 {
-    char ruta[MAX_RUTA];
-    snprintf(ruta, sizeof(ruta), "%s/mapa.txt", carpeta);
     FILE *f = fopen(ruta, "r");
     if (f == NULL) return 0;
 
     memset(m, 0, sizeof(MapaLibre));
+    snprintf(m->archivo, sizeof(m->archivo), "%s", ruta);
     snprintf(m->carpeta, sizeof(m->carpeta), "%s", carpeta);
     snprintf(m->titulo, sizeof(m->titulo), "%s", GetFileName(carpeta)); //si no trae titulo, el de la carpeta
     char linea[256];
@@ -84,15 +85,36 @@ static int leer_mapa(MapaLibre *m, const char *carpeta)
     return m->num_notas > 0;
 }
 
-//Cada carpeta de canciones/ que tenga un mapa.txt es una cancion
+//Las 3 canciones de la historia siempre estan (no cuentan para el ranking de la pagina)
+static const char *DEL_JUEGO[3][4] = {
+    {"tutorial", "Himno a la alegria", "Beethoven", "facil"},
+    {"nivel1", "En la gruta del rey de la montana", "Grieg", "normal"},
+    {"nivel2", "Tocata y fuga en re menor", "Bach", "dificil"}
+};
+
+//Primero las del juego y luego cada carpeta de canciones/ que tenga un mapa.txt
 static void buscar_mapas(void)
 {
     num_mapas = 0;
+    char ruta[MAX_RUTA];
+    for (int i = 0; i < 3; i++)
+    {
+        snprintf(ruta, sizeof(ruta), "assets/partituras/%s.txt", DEL_JUEGO[i][0]);
+        MapaLibre *m = &mapas[num_mapas];
+        if (!leer_mapa(m, ruta, "")) continue;
+        snprintf(m->titulo, sizeof(m->titulo), "%s", DEL_JUEGO[i][1]);
+        snprintf(m->artista, sizeof(m->artista), "%s", DEL_JUEGO[i][2]);
+        snprintf(m->dificultad, sizeof(m->dificultad), "%s", DEL_JUEGO[i][3]);
+        m->del_juego = 1;
+        num_mapas++;
+    }
+
     if (!DirectoryExists(CARPETA_CANCIONES)) MakeDirectory(CARPETA_CANCIONES);
     FilePathList lista = LoadDirectoryFiles(CARPETA_CANCIONES);
     for (unsigned int i = 0; i < lista.count && num_mapas < MAX_MAPAS; i++)
     {
-        if (!IsPathFile(lista.paths[i]) && leer_mapa(&mapas[num_mapas], lista.paths[i])) num_mapas++;
+        snprintf(ruta, sizeof(ruta), "%s/mapa.txt", lista.paths[i]);
+        if (!IsPathFile(lista.paths[i]) && leer_mapa(&mapas[num_mapas], ruta, lista.paths[i])) num_mapas++;
     }
     UnloadDirectoryFiles(lista);
 }
@@ -124,13 +146,13 @@ static void soltar_cancion(void)
 
 static void empezar_cancion(const MapaLibre *m)
 {
-    char ruta[MAX_RUTA];
-    snprintf(ruta, sizeof(ruta), "%s/mapa.txt", m->carpeta);
-    partitura_cargada = partitura_leer(&partitura, ruta);
+    partitura_cargada = partitura_leer(&partitura, m->archivo);
     if (!partitura_cargada) return;
 
-    //En el zip la musica viene junto al mapa.txt (musica=cancion.ogg)
-    snprintf(ruta, sizeof(ruta), "%s/%s", m->carpeta, GetFileName(partitura.archivo_musica));
+    //Las del juego ya traen la ruta completa; en el zip la musica viene junto al mapa.txt (musica=cancion.ogg)
+    char ruta[MAX_RUTA];
+    if (m->del_juego) snprintf(ruta, sizeof(ruta), "%s", partitura.archivo_musica);
+    else snprintf(ruta, sizeof(ruta), "%s/%s", m->carpeta, GetFileName(partitura.archivo_musica));
     musica = LoadMusicStream(ruta);
     musica_cargada = IsAudioDeviceReady() && IsMusicValid(musica);
     if (!musica_cargada && IsMusicValid(musica)) UnloadMusicStream(musica); //sin bocinas se libera de una vez
@@ -163,10 +185,15 @@ static void terminar_cancion(int victoria)
     gano = victoria;
     soltar_cancion();
     const MapaLibre *m = &mapas[elegido];
+    if (m->del_juego || m->mapa_id[0] == '\0')
+    {
+        snprintf(mensaje_subida, sizeof(mensaje_subida), "Cancion del juego: no cuenta para el ranking");
+        fase = FASE_RESULTADO;
+        return;
+    }
     const char *archivo = partida_exportar_libre(m->mapa_id, gano, ritmo.tiempo, ritmo.perfectos, ritmo.buenos, ritmo.fallos);
 
-    if (m->mapa_id[0] == '\0') snprintf(mensaje_subida, sizeof(mensaje_subida), "Este mapa no trae mapa_id: solo se guardo en la compu");
-    else if (!cuenta_activa()) snprintf(mensaje_subida, sizeof(mensaje_subida), "Invitado: la partida solo se guarda en esta compu");
+    if (!cuenta_activa()) snprintf(mensaje_subida, sizeof(mensaje_subida), "Invitado: la partida solo se guarda en esta compu");
     else if (cuenta_subir_partida(archivo)) snprintf(mensaje_subida, sizeof(mensaje_subida), "Subida a tu cuenta: %s", cuenta_mensaje());
     else snprintf(mensaje_subida, sizeof(mensaje_subida), "No se pudo subir (%s)", cuenta_mensaje());
     fase = FASE_RESULTADO;
@@ -257,10 +284,7 @@ static void dibujar_lista(void)
     centrado("MODO LIBRE", 50, 56, PINK);
     if (num_mapas == 0)
     {
-        centrado("No hay canciones en la carpeta canciones/", 250, 26, RAYWHITE);
-        centrado("En la pagina: Mapas -> Preparar descarga -> Descargar .zip", 300, 22, LIGHTGRAY);
-        centrado("Descomprime el zip dentro de canciones/ y presiona F5", 335, 22, LIGHTGRAY);
-        centrado("Esc: regresar al menu", 660, 20, GRAY);
+        centrado("No hay canciones", 250, 26, RAYWHITE);
         return;
     }
 
@@ -275,11 +299,11 @@ static void dibujar_lista(void)
         DrawRectangleRec(r, activo ? (Color){90, 60, 140, 255} : (Color){50, 40, 65, 255});
         DrawRectangleLinesEx(r, 2, activo ? PINK : GRAY);
         texto_dibujar(TextFormat("%s - %s", mapas[i].artista, mapas[i].titulo), (int)r.x + 20, (int)r.y + 15, 26, activo ? PINK : RAYWHITE);
-        const char *datos = TextFormat("%s   %.0f bpm   %d notas", mapas[i].dificultad, mapas[i].bpm, mapas[i].num_notas);
+        const char *datos = TextFormat("%s%s   %.0f bpm   %d notas", mapas[i].del_juego ? "del juego   " : "", mapas[i].dificultad, mapas[i].bpm, mapas[i].num_notas);
         texto_dibujar(datos, (int)(r.x + r.width) - 20 - texto_medir(datos, 20), (int)r.y + 19, 20, LIGHTGRAY);
     }
     centrado(TextFormat("%s%s", jugador, cuenta_activa() ? "" : " (invitado)"), 625, 22, GOLD);
-    centrado("Flechas: elegir   Enter: jugar   F5: volver a leer la carpeta   Esc: menu", 665, 20, GRAY);
+    centrado("Enter: jugar   Esc: menu", 665, 20, GRAY);
 }
 
 static void dibujar_cancion(void)

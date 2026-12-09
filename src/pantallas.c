@@ -14,7 +14,7 @@ static const PantallaTutorial PANTALLAS_TUTORIAL[NUM_PANTALLAS_TUTORIAL] =
 };
 
 //Menu
-static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Modo libre", "Salir"};
+static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar cinematica e historia", "Jugar partida directa", "Modo libre", "Salir"};
 static int opcion_menu = 0;
 
 //Pantalla del nombre: usuario y contrasena
@@ -179,8 +179,8 @@ void dibujar_tutorial(void)
     }
 
     const char *ayuda = (pantalla_tutorial == NUM_PANTALLAS_TUTORIAL - 1)
-        ? "Enter: empezar el combate   Retroceso: anterior"
-        : "Enter o clic: siguiente   Retroceso: anterior   S: saltar";
+        ? "Enter: empezar"
+        : "Enter: siguiente   S: saltar";
     texto_dibujar(ayuda, (int)(cx - texto_medir(ayuda, 20) / 2), (int)(panel.y + panel.height - 40), 20, GRAY);
 }
 
@@ -293,7 +293,7 @@ void dibujar_pausa(void)
 //Rectangulo de cada opcion
 Rectangle rect_opcion(int i)
 {
-    return (Rectangle){ANCHO_VENTANA / 2 - 160, 330 + i * 70, 320, 54};
+    return (Rectangle){ANCHO_VENTANA / 2 - 220, 330 + i * 70, 440, 54};
 }
 
 //Que hace cada opcion
@@ -379,8 +379,6 @@ void dibujar_menu(void)
         const char *error = "No se encontraron los niveles en assets/niveles/";
         texto_dibujar(error, ANCHO_VENTANA / 2 - texto_medir(error, 20) / 2, 280, 20, RED);
     }
-
-    texto_dibujar("Flechas o mouse para elegir, Enter para aceptar", 10, ALTO_VENTANA - 30, 20, GRAY);
 }
 
 
@@ -452,7 +450,7 @@ void actualizar_nombre(void)
         if (campo_nombre == 1 && largo_clave > 0) clave_jugador[--largo_clave] = '\0';
     }
 
-    if ((IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_UP)) && hay_puente)
+    if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_UP))
     {
         campo_nombre = 1 - campo_nombre;
     }
@@ -465,11 +463,14 @@ void actualizar_nombre(void)
         return;
     }
 
-    //Enter: sin contrasena = invitado, con contrasena = se revisa con el puente
-    if (IsKeyPressed(KEY_ENTER) && largo_nombre >= MIN_NOMBRE_JUGADOR)
+    //Enter en el usuario pasa a la contrasena; en la contrasena: vacia = invitado, con algo = se revisa con el puente
+    if (IsKeyPressed(KEY_ENTER))
     {
         error_nombre[0] = '\0';
-        if (largo_clave == 0) empezar_partida();
+        if (largo_nombre < MIN_NOMBRE_JUGADOR) snprintf(error_nombre, sizeof(error_nombre), "El usuario necesita minimo %d letras", MIN_NOMBRE_JUGADOR);
+        else if (campo_nombre == 0) campo_nombre = 1;
+        else if (largo_clave == 0) empezar_partida();
+        else if (!hay_puente) snprintf(error_nombre, sizeof(error_nombre), "Falta puente.txt (copia puente.ejemplo.txt y pon la ruta de la carpeta bda)");
         else conectando = 1;
     }
 }
@@ -496,26 +497,12 @@ void dibujar_nombre(void)
     dibujar_campo(caja_usuario, "Usuario", nombre_jugador, campo_nombre == 0);
     texto_dibujar(TextFormat("%d / %d", largo_nombre, MAX_NOMBRE_JUGADOR), (int)(caja_usuario.x + caja_usuario.width) - 70, (int)(caja_usuario.y + caja_usuario.height) + 8, 18, GRAY);
 
-    //La contrasena se ve como asteriscos
-    if (hay_puente)
-    {
-        char asteriscos[64];
-        for (int i = 0; i < largo_clave; i++) asteriscos[i] = '*';
-        asteriscos[largo_clave] = '\0';
-        Rectangle caja_clave = {ANCHO_VENTANA / 2.0f - 260, 380, 520, 64};
-        dibujar_campo(caja_clave, "Contrasena (vacia = invitado)", asteriscos, campo_nombre == 1);
-    }
-    else
-    {
-        const char *aviso = "Sin puente.txt: solo se puede jugar como invitado";
-        texto_dibujar(aviso, ANCHO_VENTANA / 2 - texto_medir(aviso, 22) / 2, 400, 22, GRAY);
-    }
-
-    const char *ayuda;
-    if (largo_nombre < MIN_NOMBRE_JUGADOR) ayuda = "Minimo 3 letras (letras, numeros y _)";
-    else if (largo_clave > 0) ayuda = "Enter: entrar con tu cuenta   Tab: cambiar campo   Esc: regresar";
-    else ayuda = hay_puente ? "Enter: jugar como invitado   Tab: cambiar campo   Esc: regresar" : "Enter: jugar como invitado   Esc: regresar";
-    texto_dibujar(ayuda, ANCHO_VENTANA / 2 - texto_medir(ayuda, 22) / 2, 500, 22, GRAY);
+    //La contrasena se ve como asteriscos (vacia = invitado)
+    char asteriscos[64];
+    for (int i = 0; i < largo_clave; i++) asteriscos[i] = '*';
+    asteriscos[largo_clave] = '\0';
+    Rectangle caja_clave = {ANCHO_VENTANA / 2.0f - 260, 380, 520, 64};
+    dibujar_campo(caja_clave, "Contrasena (opcional)", asteriscos, campo_nombre == 1);
 
     if (error_nombre[0] != '\0') texto_dibujar(error_nombre, ANCHO_VENTANA / 2 - texto_medir(error_nombre, 22) / 2, 540, 22, RED);
     if (conectando)

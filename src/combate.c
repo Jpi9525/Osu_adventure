@@ -137,7 +137,7 @@ void subir_partida(void)
     }
     else
     {
-        snprintf(mensaje_subida, sizeof(mensaje_subida), "No se pudo subir (%s), subela despues en la pagina", cuenta_mensaje());
+        snprintf(mensaje_subida, sizeof(mensaje_subida), "No se pudo subir (%s)", cuenta_mensaje());
     }
 }
 
@@ -612,7 +612,6 @@ void dibujar_combate(void)
     }
 
     texto_dibujar(TextFormat("Perfectos: %d   Bien: %d   Fallos: %d", ritmo.perfectos, ritmo.buenos, ritmo.fallos), (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 12, 20, RAYWHITE);
-    texto_dibujar("Clic / Z / X: picar   P: pausa", (int)AREA_RITMO.x + 15, (int)AREA_RITMO.y + 36, 20, GRAY);
 
     if (!musica_cargada)
     {

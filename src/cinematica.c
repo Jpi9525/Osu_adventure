@@ -45,6 +45,7 @@ static int actual; //el cuadro que va apareciendo
 static float tiempo_cuadro; //segundos desde que aparecio el actual
 static float aparecio[8]; //tiempo en que aparecio cada cuadro
 static float tiempo; //tiempo total de la cinematica
+static int pausa = 0; //P: pausa y reanuda
 
 
 // 1.- TEXTURAS
@@ -541,16 +542,23 @@ static void poner_caras(void)
     rostro_poner_expresion(brujo, cuadros[actual].cara_brujo);
 }
 
-void cinematica_empezar(int final)
+//Desde el primer cuadro (para empezar y para R: reiniciar)
+static void desde_el_principio(void)
 {
-    cuadros = final ? FINAL : INICIO;
-    num_cuadros = final ? 4 : 8;
     actual = 0;
     tiempo_cuadro = 0.0f;
     tiempo = 0.0f;
     aparecio[0] = 0.0f;
-    luz_guardar(); //cada cuadro pone sus luces, al final se regresan las del mapa
+    pausa = 0;
     poner_caras();
+}
+
+void cinematica_empezar(int final)
+{
+    cuadros = final ? FINAL : INICIO;
+    num_cuadros = final ? 4 : 8;
+    luz_guardar(); //cada cuadro pone sus luces, al final se regresan las del mapa
+    desde_el_principio();
 }
 
 //Al terminar: las luces y las caras como estaban
@@ -562,14 +570,22 @@ static int terminar(void)
     return 1;
 }
 
+//P: pausa, R: reiniciar, Esc: salir, Enter: siguiente cuadro
 int cinematica_actualizar(float dt)
 {
+    if (IsKeyPressed(KEY_ESCAPE)) return terminar();
+    if (IsKeyPressed(KEY_R))
+    {
+        desde_el_principio();
+        return 0;
+    }
+    if (IsKeyPressed(KEY_P)) pausa = !pausa;
+    if (pausa) return 0; //todo se queda quieto
+
     tiempo += dt;
     tiempo_cuadro += dt;
     rostro_actualizar(mascara, dt);
     rostro_actualizar(brujo, dt);
-
-    if (IsKeyPressed(KEY_ESCAPE)) return terminar(); //saltar toda la cinematica
 
     if (tiempo_cuadro >= SEG_POR_CUADRO || IsKeyPressed(KEY_ENTER))
     {
@@ -621,6 +637,14 @@ void cinematica_dibujar(void)
         }
     }
 
-    const char *ayuda = "Enter: siguiente   Esc: saltar";
+    const char *ayuda = "P: pausa   Enter: siguiente";
     texto_dibujar(ayuda, 1280 / 2 - texto_medir(ayuda, 20) / 2, 680, 20, GRAY);
+
+    if (pausa)
+    {
+        DrawRectangle(0, 0, 1280, 720, Fade(BLACK, 0.6f));
+        texto_dibujar("PAUSA", 1280 / 2 - texto_medir("PAUSA", 60) / 2, 290, 60, COLOR_MARCO);
+        const char *opciones = "P: reanudar   R: reiniciar   Esc: salir";
+        texto_dibujar(opciones, 1280 / 2 - texto_medir(opciones, 26) / 2, 370, 26, RAYWHITE);
+    }
 }

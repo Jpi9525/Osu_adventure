@@ -739,7 +739,6 @@ void dibujar_exploracion(void)
 
     EndMode3D();
 
-    texto_dibujar("WASD: moverse   P: pausa", 10, 10, 20, RAYWHITE);
     texto_dibujar(n->nombre, ANCHO_VENTANA / 2 - texto_medir(n->nombre, 24) / 2, 12, 24, (Color){255, 220, 150, 255});
 
     //El aviso se desvanece en el ultimo segundo
