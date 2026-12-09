@@ -10,6 +10,7 @@
 #include "cinematica.h" //las cinematicas de inicio y final (comic)
 #include "cuenta.h" //entrar con cuenta y subir la partida (puente de Python)
 #include "texto.h" //las fuentes Cinzel y MedievalSharp
+#include "libre.h" //modo libre con los mapas de la pagina
 #include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
 #include "nivel.h" //niveles leidos de .txt en una lista ligada
@@ -226,14 +227,15 @@ static float sacudida_heroe = 0.0f;
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
 //Menu principal
-#define NUM_OPCIONES 3
-static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Salir"};
+#define NUM_OPCIONES 4
+static const char *OPCIONES_MENU[NUM_OPCIONES] = {"Iniciar historia", "Jugar", "Modo libre", "Salir"};
 static int opcion_menu = 0;
 
 //Jugador y cronometro
 static char nombre_jugador[MAX_NOMBRE_JUGADOR + 1] = "";
 static int largo_nombre = 0;
 static int nombre_con_cinematica = 0; //1 = despues del nombre va la cinematica de inicio
+static int nombre_para_libre = 0; //1 = despues del nombre va el modo libre
 static char clave_jugador[64] = ""; //solo mientras se escribe, despues se borra
 static int largo_clave = 0;
 static int campo_nombre = 0; //0 = usuario, 1 = contrasena
@@ -1975,10 +1977,11 @@ Rectangle rect_opcion(int i)
 //Que hace cada opcion
 void elegir_opcion(int opcion)
 {
-    if (opcion == 0 || opcion == 1)
+    if (opcion == 0 || opcion == 1 || opcion == 2)
     {
-        if (primer_nivel == NULL) return; //no se pudieron leer los niveles
+        if (primer_nivel == NULL && opcion != 2) return; //no se pudieron leer los niveles
         nombre_con_cinematica = (opcion == 0); //"Jugar" se salta la cinematica
+        nombre_para_libre = (opcion == 2);
         cuenta_salir();
         hay_puente = cuenta_hay_puente();
         campo_nombre = 0;
@@ -2067,6 +2070,12 @@ void empezar_partida(void)
     memset(clave_jugador, 0, sizeof(clave_jugador)); //la contrasena ya no se necesita aqui
     largo_clave = 0;
     pila_pop(&pila);
+    if (nombre_para_libre)
+    {
+        pila_push(&pila, ESTADO_LIBRE);
+        libre_empezar(nombre_jugador);
+        return;
+    }
     reiniciar_mundo();
     pila_push(&pila, ESTADO_EXPLORACION);
     if (nombre_con_cinematica) //la cinematica encima del mapa
@@ -2217,6 +2226,7 @@ void dibujar_estado(Estado estado)
     {
         case ESTADO_MENU: dibujar_menu(); break;
         case ESTADO_CINEMATICA: cinematica_dibujar(); break;
+        case ESTADO_LIBRE: libre_dibujar(); break;
         case ESTADO_EXPLORACION: dibujar_exploracion(); break;
         case ESTADO_COMBATE: dibujar_combate(); break;
         case ESTADO_TUTORIAL: dibujar_tutorial(); break;
@@ -2279,6 +2289,7 @@ int main(void)
         {
             case ESTADO_MENU: actualizar_menu(); break;
             case ESTADO_CINEMATICA: actualizar_cinematica(dt); break;
+            case ESTADO_LIBRE: if (libre_actualizar(dt)) pila_pop(&pila); break;
             case ESTADO_EXPLORACION: actualizar_exploracion(dt); break;
             case ESTADO_PAUSA: actualizar_pausa(); break;
             case ESTADO_COMBATE: actualizar_combate(dt); break;
@@ -2308,6 +2319,7 @@ int main(void)
     caballero_descargar();
     cinematica_descargar();
     texto_descargar();
+    libre_terminar();
     descargar_texturas_mapa();
     niveles_liberar(primer_nivel);
     CloseAudioDevice();

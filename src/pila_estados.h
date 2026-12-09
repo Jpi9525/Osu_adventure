@@ -24,7 +24,8 @@ typedef enum Estado
     ESTADO_COMBATE,
     ESTADO_TUTORIAL,
     ESTADO_RESULTADO,
-    ESTADO_NOMBRE //escribir el nombre del jugador antes de empezar
+    ESTADO_NOMBRE, //escribir el nombre del jugador antes de empezar
+    ESTADO_LIBRE //modo libre: lista de canciones, cancion y resultado (libre.c)
 } Estado;
 
 //Cada nodo guarda un estado y apunta al nodo que esta debajo

@@ -51,6 +51,16 @@ Para entrar con tu cuenta (la de la pagina de la rama `bda`), el juego usa el pu
 2. MongoDB tiene que estar prendido.
 3. Al terminar la partida, el puente la sube a tu cuenta. Si no se puede, el JSON se queda en `partidas/` y lo subes despues desde la pagina.
 
+## Modo libre
+
+Un osu con los mapas que suben los creadores en la pagina (rama `bda`):
+
+1. En la pagina: Mapas -> Preparar descarga -> Descargar .zip.
+2. Descomprime el zip dentro de la carpeta `canciones/` del juego (el zip ya trae su carpeta con `mapa.txt` y `cancion.ogg`).
+3. En el juego: Modo libre, tu usuario, eliges la cancion con las flechas y Enter. Si la carpeta cambia, F5 la vuelve a leer.
+
+Clic, Z o X sobre cada nota cuando el anillo llega al borde. Fallar quita vida; con cuenta, la partida se sube al ranking del mapa.
+
 ## Controles
 
 | Tecla | Accion          |

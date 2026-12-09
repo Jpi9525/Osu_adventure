@@ -13,3 +13,6 @@ partidas/
 # Configuracion del puente (ruta de la carpeta bda en cada compu) y su respuesta temporal
 puente.txt
 respuesta_puente.txt
+
+# Mapas descargados de la pagina para el modo libre
+canciones/

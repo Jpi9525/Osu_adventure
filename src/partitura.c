@@ -14,10 +14,8 @@ static int num_partituras = 0;
 static Partitura vacia = {"vacia", NULL, 0, 120.0f, 0.0f, ""};
 
 //Lee el .txt: primero bpm=, desfase= y musica=; luego un renglon por nota: beat x y
-static int leer_partitura(Partitura *p, const char *nombre)
+int partitura_leer(Partitura *p, const char *ruta)
 {
-    char ruta[MAX_RUTA];
-    snprintf(ruta, sizeof(ruta), "%s%s.txt", CARPETA_PARTITURAS, nombre);
     FILE *archivo = fopen(ruta, "r");
     if (archivo == NULL)
     {
@@ -35,7 +33,6 @@ static int leer_partitura(Partitura *p, const char *nombre)
     }
 
     memset(p, 0, sizeof(Partitura));
-    snprintf(p->nombre, sizeof(p->nombre), "%s", nombre);
     p->bpm = 120.0f;
     p->notas = (NotaPartitura *)malloc(sizeof(NotaPartitura) * (total > 0 ? total : 1));
     if (p->notas == NULL)
@@ -66,7 +63,17 @@ static int leer_partitura(Partitura *p, const char *nombre)
         }
     }
     fclose(archivo);
-    printf("Partitura %s: %d notas, %.0f bpm\n", nombre, p->num_notas, p->bpm);
+    printf("Partitura %s: %d notas, %.0f bpm\n", ruta, p->num_notas, p->bpm);
+    return 1;
+}
+
+//Las del modo historia estan en assets/partituras/<nombre>.txt
+static int leer_partitura(Partitura *p, const char *nombre)
+{
+    char ruta[MAX_RUTA];
+    snprintf(ruta, sizeof(ruta), "%s%s.txt", CARPETA_PARTITURAS, nombre);
+    if (!partitura_leer(p, ruta)) return 0;
+    snprintf(p->nombre, sizeof(p->nombre), "%s", nombre);
     return 1;
 }
 
@@ -82,6 +89,13 @@ const Partitura *partitura_de(const char *nombre)
         return &partituras[num_partituras++];
     }
     return &vacia;
+}
+
+void partitura_liberar(Partitura *p)
+{
+    free(p->notas);
+    p->notas = NULL;
+    p->num_notas = 0;
 }
 
 void partituras_liberar(void)

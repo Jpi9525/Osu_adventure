@@ -13,7 +13,7 @@
 #include "raylib.h"
 
 #define MAX_PARTITURAS 8
-#define MAX_RUTA 128
+#define MAX_RUTA 256
 
 //Una nota: en que beat cae y donde aparece
 typedef struct NotaPartitura
@@ -34,6 +34,8 @@ typedef struct Partitura
 } Partitura;
 
 const Partitura *partitura_de(const char *nombre); //la busca entre las ya leidas o la lee de su .txt
+int partitura_leer(Partitura *p, const char *ruta); //lee cualquier .txt (el modo libre lee los mapa.txt de canciones/)
+void partitura_liberar(Partitura *p); //libera una que se leyo con partitura_leer
 void partituras_liberar(void);
 
 #endif

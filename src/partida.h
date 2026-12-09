@@ -30,5 +30,6 @@ void partida_iniciar(const char *nombre_jugador); //partida nueva: borra los res
 void partida_agregar_nivel(ResultadoNivel r);
 int partida_puntaje_total(void);
 const char *partida_exportar(int gano, float duracion_seg); //escribe el JSON y regresa su ruta (NULL si fallo)
+const char *partida_exportar_libre(const char *mapa_id, int gano, float duracion_seg, int perfectos, int buenos, int fallos); //JSON del modo libre
 
 #endif
