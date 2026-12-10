@@ -171,7 +171,23 @@ el mapa tiene que estar aprobado y no puede haber mas notas de las que tiene el 
 | `.streamlit/config.toml` | Tema oscuro y letras |
 | `scripts/` | Crear la base, usuarios tecnicos, keyfile y datos de prueba |
 | `data/canciones/` | Las canciones del juego (generadas con codigo a partir de obras de dominio publico) |
-| `doc/` | Diccionario de datos y diagrama |
+| `doc/` | Documento tecnico final (`DoctoFinalBDA_JPSG.pdf`), diagrama del modelo, arquitectura, flujo de una partida y diccionario de datos |
+
+## Evidencias
+
+El documento `doc/DoctoFinalBDA_JPSG.pdf` (seccion 5) tiene las capturas de cada pagina y las pruebas corridas en
+mongosh con el usuario `app_osu`. Las principales:
+
+| Prueba | Resultado |
+| --- | --- |
+| Insertar un usuario que no cumple el `$jsonSchema` | Error 121: Document failed validation |
+| Insertar un usuario repetido | Error 11000: duplicate key (indice `usuario_unico`) |
+| `explain` del historial de un jugador | `IXSCAN` con `historial_usuario`: solo revisa los documentos que regresa |
+| `explain` de partidas con precision mayor a 95 | `COLLSCAN`: recorre las 321 partidas (no hay indice en `precision`) |
+| `db.partidas.drop()` y `db.createUser()` con `app_osu` | `Unauthorized` |
+| Cambio dentro de una transaccion y `abortTransaction()` | No queda nada guardado |
+
+En la pagina, Rankings tiene el boton **Ver la consulta** que muestra el pipeline y el indice que uso MongoDB.
 
 ## Errores comunes
 
