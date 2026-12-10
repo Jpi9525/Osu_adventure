@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError, WriteError
 
 import bd as osu
 
-st.set_page_config(page_title="Osu Adventure", page_icon="🎵", layout="wide")
+st.set_page_config(page_title="Osu Adventure", layout="wide")
 
 #En la base se guarda el codigo de 2 letras, aqui solo se elige por nombre
 PAISES = {"Argentina": "AR", "Bolivia": "BO", "Brasil": "BR", "Canadá": "CA", "Chile": "CL", "Colombia": "CO",
