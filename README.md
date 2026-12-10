@@ -3,34 +3,38 @@
 Proyecto final de Graficacion por Computadora. Videojuego 3D en C con raylib.
 
 Un heroe hechizado por un brujo lleva una mascara que no se puede quitar y que
-le trae mala suerte. Para romper el hechizo debe llegar al castillo del brujo,
-resolver los puzzles de cada zona, vencer a sus guardias en combates de ritmo
-y enfrentarlo a el.
+le trae mala suerte. Para romper el hechizo cruza la entrada del castillo, el
+interior y la torre, vence a un enemigo en cada nivel con combates de ritmo
+(al estilo osu) y al final enfrenta al brujo.
 
 ## Estructura del repositorio
 
 | Carpeta     | Contenido                                   |
 | ----------- | ------------------------------------------- |
 | `src/`      | Codigo fuente (.c, .h)                      |
-| `assets/`   | Texturas, modelos y shaders                 |
-| `doc/`      | Documento final en PDF, diagramas y bitacora|
-| `build/`    | Scripts de compilacion                      |
+| `assets/`   | Fuentes, musica, niveles y partituras (las texturas se generan con codigo en `luz.c` y `rostro.c`) |
+| `doc/`      | Documento final en PDF, diagramas de la arquitectura y bitacora |
+| `build/`    | Scripts de compilacion y raylib para Windows (`build/raylib`) |
+| `tools/`    | `generar_canciones.py`: genera la musica y las partituras |
+| `ejemplo_partida.json` | Ejemplo del JSON que exporta el juego al terminar una partida |
 
 ## Dependencias
 
-- [raylib 6.0](https://www.raylib.com/)
-- Un compilador de C (gcc)
+- Un compilador de C (gcc; en Windows, MinGW)
+- [raylib 6](https://www.raylib.com/): en Windows ya viene en `build/raylib`, no hay que instalar nada.
+  En macOS o Linux se instala aparte (por ejemplo `brew install raylib`)
+- Opcional: Python 3 y la rama `bda` para jugar con cuenta
 
 ## Clonar
 
 ```
-git clone <URL-del-repositorio>
-cd <carpeta-del-repositorio>
+git clone -b graficacion https://github.com/Jpi9525/Osu_adventure.git
+cd Osu_adventure
 ```
 
 ## Compilar y ejecutar
 
-**Windows** (con el instalador de raylib, que queda en `C:\raylib`):
+**Windows** (con gcc de MinGW en el PATH):
 
 ```
 build\build.bat
@@ -85,10 +89,17 @@ Clic, Z o X sobre cada nota cuando el anillo llega al borde. Fallar quita vida; 
 
 ## Controles
 
-| Tecla | Accion          |
-| ----- | --------------- |
-| W A S D | Moverse       |
-| ESC   | Salir           |
+| Tecla | Accion |
+| ----- | ------ |
+| Flechas o W/S, Enter, clic | Moverse y elegir en los menus |
+| W A S D | Mover al heroe en el mapa |
+| P | Pausar y reanudar (mapa, combate y cinematica) |
+| R | Reiniciar la cinematica |
+| Esc | Salir de la cinematica o regresar al menu |
+| M (en pausa) | Volver al menu principal |
+| Clic, Z o X | Picar las notas en el combate y en el modo libre |
+| Enter / Backspace / S | Tutorial: siguiente / anterior / saltar |
+| F5 (modo libre) | Volver a leer la carpeta `canciones/` |
 
 ## Creditos
 
