@@ -14,6 +14,13 @@ import bd as osu
 
 st.set_page_config(page_title="Osu Adventure", page_icon="🎵", layout="wide")
 
+#En la base se guarda el codigo de 2 letras, aqui solo se elige por nombre
+PAISES = {"Argentina": "AR", "Bolivia": "BO", "Brasil": "BR", "Canadá": "CA", "Chile": "CL", "Colombia": "CO",
+          "Costa Rica": "CR", "Cuba": "CU", "Ecuador": "EC", "El Salvador": "SV", "España": "ES",
+          "Estados Unidos": "US", "Guatemala": "GT", "Honduras": "HN", "Japón": "JP", "México": "MX",
+          "Nicaragua": "NI", "Panamá": "PA", "Paraguay": "PY", "Perú": "PE", "Puerto Rico": "PR",
+          "República Dominicana": "DO", "Uruguay": "UY", "Venezuela": "VE"}
+
 
 # 1.- CONEXION
 #Se abre una sola vez para todos
@@ -67,14 +74,14 @@ if "cuenta" not in st.session_state:
             nuevo = st.text_input("Usuario (3 a 20 letras, números o _)")
             clave1 = st.text_input("Contraseña (mínimo 8)", type="password")
             clave2 = st.text_input("Repite la contraseña", type="password")
-            pais = st.text_input("País (2 letras, opcional)", max_chars=2)
+            pais = st.selectbox("País", list(PAISES), index=None, placeholder="Elige tu país (opcional)")
             crear = st.form_submit_button("Crear cuenta")
         if crear:
             if clave1 != clave2:
                 st.error("Las contraseñas no coinciden")
             else:
                 try:
-                    osu.crear_cuenta(bd, nuevo.strip(), clave1, pais=pais.strip() or None)
+                    osu.crear_cuenta(bd, nuevo.strip(), clave1, pais=PAISES.get(pais))
                     st.session_state["cuenta"] = osu.iniciar_sesion(bd, nuevo.strip(), clave1)
                     st.rerun()
                 except ValueError as error:
