@@ -1,15 +1,4 @@
-/*
-    Los niveles del juego como LISTA LIGADA
-
-    Cada nivel se lee de un .txt (assets/niveles/) y se guarda en un nodo. El orden lo da lista.txt.
-    Se usa lista ligada porque el numero de niveles no se sabe al compilar (sale del archivo)
-    y siempre se avanza al siguiente (nivel = nivel->siguiente), nunca se brinca a la mitad
-
-    Letras del mapa:
-    # muro   T muro alto (torre)   Q torre de esquina   A muro con antorcha   D muro con estandarte
-    C maceta   Y arbol   K columna   = alfombra   R reja   L palanca
-    H heroe  E enemigo   P pocion   S salida (puerta o escalera)   . piso
-*/
+//Niveles del juego (se leen de los .txt)
 
 #ifndef NIVEL_H
 #define NIVEL_H
@@ -49,7 +38,7 @@ typedef enum TipoSalida
     SALIDA_ESCALERA
 } TipoSalida;
 
-//Algo colgado en un muro (antorcha o estandarte): su posicion y hacia donde ve (hacia el piso libre)
+//Algo colgado en un muro
 typedef struct EnMuro
 {
     Vector3 pos;
@@ -76,7 +65,7 @@ typedef enum TipoAtaque
 //Un nodo de la lista: todo lo que trae el .txt de un nivel
 typedef struct Nivel
 {
-    char id[MAX_TEXTO]; //el mismo id que en la base de datos (tutorial, nivel_1, nivel_2)
+    char id[MAX_TEXTO]; //el mismo id que en la base de datos
     char nombre[MAX_TEXTO];
     char enemigo[MAX_TEXTO]; //nombre del enemigo
     char cancion[MAX_TEXTO]; //que partitura usa

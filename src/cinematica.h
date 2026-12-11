@@ -1,8 +1,4 @@
-/*
-    Cinematicas como comic: paginas de 4 cuadros que van apareciendo uno por uno
-    Cada cuadro es una escena 3D chiquita que se dibuja en su propia textura (render a textura)
-    con su propia camara y sus propias luces, y abajo de ella su texto
-*/
+//Cinematicas tipo comic
 #ifndef CINEMATICA_H
 #define CINEMATICA_H
 

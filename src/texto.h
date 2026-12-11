@@ -1,7 +1,4 @@
-/*
-    Las letras del juego: Cinzel para los titulos y MedievalSharp para lo demas (las mismas de la pagina)
-    Todo el texto pasa por aqui, asi el resto del juego no sabe que fuente se usa
-*/
+//Fuentes del juego
 #ifndef TEXTO_H
 #define TEXTO_H
 

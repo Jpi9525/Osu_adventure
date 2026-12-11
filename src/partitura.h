@@ -1,11 +1,4 @@
-/*
-    Partituras: las notas que hay que picar en cada cancion
-
-    Cada partitura se lee de assets/partituras/<nombre>.txt (la genera tools/generar_canciones.py
-    a partir de la misma lista de notas que la cancion, por eso caen exacto en la musica).
-    Las notas se guardan en un ARREGLO de structs: se recorren en orden con un indice (nota_actual)
-    y se sabe cuantas son al leer el archivo
-*/
+//Partituras de las canciones
 
 #ifndef PARTITURA_H
 #define PARTITURA_H
@@ -34,7 +27,7 @@ typedef struct Partitura
 } Partitura;
 
 const Partitura *partitura_de(const char *nombre); //la busca entre las ya leidas o la lee de su .txt
-int partitura_leer(Partitura *p, const char *ruta); //lee cualquier .txt (el modo libre lee los mapa.txt de canciones/)
+int partitura_leer(Partitura *p, const char *ruta); //lee cualquier .txt
 void partitura_liberar(Partitura *p); //libera una que se leyo con partitura_leer
 void partituras_liberar(void);
 

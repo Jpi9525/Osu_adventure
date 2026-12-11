@@ -25,7 +25,7 @@ static char mensaje[256] = "";
 
 
 // 1.- CONFIGURACION
-//puente.txt tiene renglones clave=valor: ruta=C:\...\Osu_adventure_bda y (opcional) python=python
+//puente.txt: ruta= de la carpeta bda y python= (opcional)
 static int leer_config(void)
 {
     FILE *f = fopen(ARCHIVO_CONFIG, "r");
@@ -49,8 +49,7 @@ int cuenta_hay_puente(void)
 
 
 // 2.- LLAMAR AL PUENTE
-//Corre: python "<ruta>/scripts/puente.py" <orden> > respuesta_puente.txt
-//Por el tubo (popen en modo "w") le escribe el usuario y la contrasena; la respuesta queda en el archivo
+//Corre puente.py con popen "w": usuario y contrasena van por el tubo, no en el comando
 static int llamar_puente(const char *orden, const char *usuario, const char *clave)
 {
     if (!leer_config())
@@ -114,7 +113,7 @@ int cuenta_activa(void)
     return usuario_activo[0] != '\0';
 }
 
-//El puente esta en otra carpeta, por eso se le pasa la ruta completa del JSON
+//Ruta completa del JSON (el puente esta en otra carpeta)
 int cuenta_subir_partida(const char *archivo_json)
 {
     if (!cuenta_activa() || archivo_json == NULL) return 0;

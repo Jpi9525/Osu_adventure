@@ -6,12 +6,12 @@
 #define CARPETA_NIVELES "assets/niveles/"
 #define MAX_FILAS 64
 #define MAX_LINEA 256
-#define ALTO_MURO 1.5f //no muy altos para que no tapen al heroe (la camara esta en diagonal)
+#define ALTO_MURO 1.5f //no muy altos para que no tapen al heroe
 #define ALTO_TORRE 4.0f //la fachada de la torre en el patio
 #define ALTO_PUERTA 2.2f
 #define ALTO_TORRE_ESQUINA 5.5f
 
-//Quita el salto de linea del final 
+//Quita el salto de linea del final
 static void quitar_salto(char *s)
 {
     int n = (int)strlen(s);
@@ -21,7 +21,7 @@ static void quitar_salto(char *s)
     }
 }
 
-//Centro de una celda en el mundo (el mapa queda centrado en el origen)
+//Centro de una celda en el mundo
 static Vector3 celda_a_mundo(const Nivel *n, int fila, int col, float y)
 {
     return (Vector3){col - n->ancho / 2.0f + 0.5f, y, fila - n->largo / 2.0f + 0.5f};
@@ -80,7 +80,7 @@ static int es_muro(char filas[][MAX_LINEA], int num_filas, int f, int c)
     return l == '#' || l == 'T' || l == 'A' || l == 'D' || l == 'Q';
 }
 
-//Direccion hacia el primer vecino que no es muro (abajo, arriba, derecha, izquierda)
+//Direccion hacia el primer vecino que no es muro
 static Vector3 hacia_el_piso(char filas[][MAX_LINEA], int num_filas, int f, int c)
 {
     int df[4] = {1, -1, 0, 0};
@@ -112,7 +112,7 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
 
             if (letra == '#' || letra == 'T')
             {
-                //Los muros seguidos (de la misma letra) en una fila se juntan en una sola caja larga
+                //Los muros seguidos en una fila se juntan en una sola caja
                 float alto = (letra == 'T') ? ALTO_TORRE : ALTO_MURO;
                 if (letra == 'T') n->tiene_castillo = 1;
                 int fin = c;
@@ -129,7 +129,7 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
             else if (letra == '=' && n->num_alfombra < MAX_ALFOMBRA) n->alfombra[n->num_alfombra++] = celda_a_mundo(n, f, c, 0.0f);
             else if (letra == 'D')
             {
-                //Muro con estandarte. Si esta junto a la torre es igual de alto que ella
+                //Muro con estandarte
                 int en_torre = (c > 0 && filas[f][c - 1] == 'T') || (c + 1 < largo && filas[f][c + 1] == 'T');
                 float alto = en_torre ? ALTO_TORRE : ALTO_MURO;
                 agregar_pared(n, celda_a_mundo(n, f, c, alto / 2), (Vector3){1.0f, alto, 1.0f}, PARED_PIEDRA);
@@ -173,7 +173,7 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
                     //La puerta tapa la celda hasta vencer al enemigo
                     agregar_pared(n, celda_a_mundo(n, f, c, ALTO_PUERTA / 2), (Vector3){1.0f, ALTO_PUERTA, 1.0f}, PARED_PUERTA);
 
-                    //Si esta en la torre, arriba de la puerta va un pedazo de muro hasta la altura de la torre
+                    //En la torre: muro arriba de la puerta
                     int en_torre = (c > 0 && filas[f][c - 1] == 'T') || (c + 1 < largo && filas[f][c + 1] == 'T');
                     if (en_torre)
                     {
@@ -190,7 +190,7 @@ static void leer_mapa(Nivel *n, char filas[][MAX_LINEA], int num_filas)
     }
 }
 
-//Lee un nivel de su .txt y crea su nodo (con malloc). Regresa NULL si no existe el archivo
+//Lee un nivel de su .txt y crea su nodo
 static Nivel *leer_nivel(const char *ruta)
 {
     FILE *archivo = fopen(ruta, "r");

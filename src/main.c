@@ -4,7 +4,7 @@
 PilaEstados pila; //en que estado esta el juego
 int salir = 0; //1 = termina el ciclo principal
 
-//El heroe y los niveles 
+//El heroe y los niveles
 Heroe heroe;
 Nivel *primer_nivel = NULL;
 Nivel *nivel_actual = NULL;
@@ -12,14 +12,14 @@ const Vector3 DISTANCIA_CAMARA = {10.0f, 10.0f, 10.0f}; //distancia fija de la c
 int juego_terminado = 0; //1 = vencio al ultimo enemigo y vio la cinematica final
 int cinematica_final = 0; //1 = la cinematica que se esta viendo es la del final
 
-//Las caras 
+//Las caras
 Rostro mascara_heroe;
 Rostro cara_brujo;
 
 //El combate
 Ritmo ritmo;
 
-//Tutorial 
+//Tutorial
 int pantalla_tutorial = 0;
 float tiempo_tutorial = 0.0f;
 Enemigo *enemigo_tutorial = NULL;
@@ -87,7 +87,7 @@ int main(void)
     ChangeDirectory(GetApplicationDirectory());
     ChangeDirectory("..");
 
-    //El rostro, caballero y texturas 
+    //El rostro, caballero y texturas
     rostro_iniciar_grafo();
     rostro_imprimir_resumen();
     rostro_crear(&mascara_heroe, 1);
@@ -114,7 +114,7 @@ int main(void)
     pila_iniciar(&pila);
     pila_push(&pila, ESTADO_MENU);
 
-    //El ciclo principal (actualizar y dibujar segun el estado de la pila)
+    //El ciclo principal
     while (!WindowShouldClose() && !salir)
     {
         float dt = GetFrameTime();

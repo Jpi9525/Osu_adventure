@@ -1,6 +1,4 @@
-/*
-    El mapa: texturas, niveles, el heroe caminando, objetos (pociones, palanca, reja), el castillo en 3D y el HUD
-*/
+//El mapa
 #include "juego.h"
 
 //Camara isometrica que sigue al heroe
@@ -62,7 +60,7 @@ static Color pixel_pasto(int i, int j)
     return multiplicar_color((Color){75, 125, 60, 255}, k);
 }
 
-//Losas de piedra del piso: cuadros grandes de 32 pixeles, cada uno con su tono
+//Textura del piso
 static Color pixel_losa(int i, int j)
 {
     if (i % 32 < 2 || j % 32 < 2) return (Color){45, 43, 42, 255}; //la junta entre losas
@@ -157,7 +155,7 @@ void avisar(const char *texto)
     aviso_tiempo = DURACION_AVISO;
 }
 
-//Entra al nivel n: el heroe en su inicio, el enemigo con los datos del .txt, pociones, reja y antorcha
+//Entra al nivel n
 void entrar_nivel(Nivel *n)
 {
     nivel_actual = n;
@@ -194,7 +192,7 @@ void entrar_nivel(Nivel *n)
         luz_agregar_antorcha(p, ANTORCHA_COLOR, ANTORCHA_INTENSIDAD, ANTORCHA_ALCANCE);
     }
 
-    //Afuera: arboles de adorno alrededor del area de juego, en lugares "al azar" (siempre los mismos por el ruido)
+    //Afuera: arboles de adorno
     num_arboles_fondo = 0;
     for (int k = 0; !n->interior && k < 400 && num_arboles_fondo < NUM_ARBOLES_FONDO; k++)
     {
@@ -227,7 +225,7 @@ void reiniciar_mundo(void)
     if (primer_nivel != NULL) entrar_nivel(primer_nivel);
 }
 
-//1 si el heroe toca un objeto en p (solo cuenta x y z, como si fuera un circulo en el piso)
+//1 si el heroe toca un objeto en p
 int toca(Vector3 p, float radio)
 {
     float dx = heroe.pos.x - p.x, dz = heroe.pos.z - p.z;
@@ -235,7 +233,7 @@ int toca(Vector3 p, float radio)
     return dx * dx + dz * dz < r * r;
 }
 
-//Pociones, palanca y salida. Regresa 1 si el heroe cambio de nivel o termino el juego
+//Pociones, palanca y salida
 int revisar_objetos(void)
 {
     for (int i = 0; i < nivel_actual->num_pociones; i++)
@@ -311,7 +309,7 @@ void actualizar_exploracion(float dt)
         return;
     }
 
-    //El cronometro solo avanza jugando (en pausa, tutorial y resultado no se llama esta funcion)
+    //El cronometro solo avanza jugando
     tiempo_partida += dt;
     tiempo_nivel += dt;
 
@@ -342,7 +340,7 @@ void actualizar_exploracion(float dt)
     //Las antorchas parpadean y el sol del patio gira
     luz_parpadear_antorchas((float)GetTime());
 
-    //El sol del patio da vueltas en circulo (x = coseno, z = seno) a la misma altura
+    //El sol del patio da vueltas en circulo
     if (nivel_actual->sol_gira)
     {
         angulo_sol += SOL_VELOCIDAD * dt;
@@ -382,7 +380,7 @@ void actualizar_exploracion(float dt)
     if (heroe.pos.z >  limite_z) heroe.pos.z =  limite_z;
     if (heroe.pos.z < -limite_z) heroe.pos.z = -limite_z;
 
-    //Pociones, palanca y salida (si cambia de nivel ya no sigue este frame)
+    //Pociones, palanca y salida
     if (revisar_objetos()) return;
 
     //Tocar al enemigo empieza el combate (o el tutorial)
@@ -415,7 +413,7 @@ void actualizar_exploracion(float dt)
 }
 
 
-//Antorcha en el muro: soporte de fierro y la flama (la flama no usa luz porque ella es la luz)
+//Antorcha en el muro: soporte de fierro y la flama
 void dibujar_antorcha(const EnMuro *a)
 {
     Color fierro = {60, 60, 66, 255};
@@ -455,7 +453,7 @@ void dibujar_pocion(Vector3 p)
     luz_caja((Vector3){p.x, y + 0.29f, p.z}, (Vector3){0.09f, 0.06f, 0.09f}, tex_madera, WHITE, MAT_CUERO);
 }
 
-//Palanca: la base y el palo, que se inclina al otro lado cuando ya se jalo
+//Palanca
 void dibujar_palanca(Vector3 p)
 {
     luz_caja((Vector3){p.x, 0.08f, p.z}, (Vector3){0.45f, 0.16f, 0.3f}, tex_piedra, WHITE, MAT_PIEDRA);
@@ -467,7 +465,7 @@ void dibujar_palanca(Vector3 p)
     rlPopMatrix();
 }
 
-//Puerta de madera: cerrada tapa la celda, abierta se ve girada hacia el cuarto y atras un hueco oscuro
+//Puerta de madera
 void dibujar_puerta(const Pared *p, Vector3 dir)
 {
     rlPushMatrix();
@@ -487,7 +485,7 @@ void dibujar_puerta(const Pared *p, Vector3 dir)
     rlPopMatrix();
 }
 
-//Escalera: 5 escalones que suben hacia el muro (al lado contrario del piso libre)
+//Escalera: 5 escalones que suben hacia el muro
 void dibujar_escalera(Vector3 pos, Vector3 dir)
 {
     rlPushMatrix();
@@ -526,7 +524,7 @@ void dibujar_columna(const Pared *p)
     luz_caja((Vector3){p->centro.x, alto - 0.08f, p->centro.z}, (Vector3){0.8f, 0.16f, 0.8f}, tex_losa, WHITE, MAT_PIEDRA);
 }
 
-//Torre de esquina: cuadrada, mas ancha y alta que los muros, con almenas en los 4 lados
+//Torre de esquina
 void dibujar_torre(Vector3 centro, float alto)
 {
     float lado = 1.8f;
@@ -540,7 +538,7 @@ void dibujar_torre(Vector3 centro, float alto)
         luz_caja((Vector3){centro.x + lado / 2 - 0.2f, alto + 0.22f, centro.z + d}, (Vector3){0.4f, 0.45f, 0.5f}, tex_piedra, WHITE, MAT_PIEDRA);
     }
 }
-//Almenas: los cuadros de arriba de un muro alto (uno si y uno no), a lo largo de su lado mas largo
+//Almenas: los cuadros de arriba de un muro alto
 void dibujar_almenas(Vector3 centro, Vector3 tam)
 {
     float arriba = centro.y + tam.y / 2;
@@ -566,8 +564,7 @@ void dibujar_estandarte(const EnMuro *e)
     rlPopMatrix();
 }
 
-//El castillo detras de la fachada: un bloque de piedra con muros a los lados y torres atras,
-//para que del otro lado de la puerta no se vea pasto
+//El castillo detras de la fachada (para que detras de la puerta no se vea pasto)
 void dibujar_castillo(const Nivel *n)
 {
     float fondo = PROFUNDIDAD_CASTILLO;
@@ -575,7 +572,7 @@ void dibujar_castillo(const Nivel *n)
     float izq = -n->ancho / 2.0f, der = n->ancho / 2.0f;
     float zc = frente - fondo / 2;
 
-    //El cuerpo del castillo y su techo de losas (un poco abajo de la fachada para que asomen las almenas)
+    //El cuerpo del castillo y su techo de losas
     luz_caja_baldosa((Vector3){0, ALTO_CASTILLO / 2, zc}, (Vector3){(float)n->ancho, ALTO_CASTILLO, fondo}, tex_piedra, WHITE, MAT_PIEDRA, 2.0f);
     luz_caja_baldosa((Vector3){0, ALTO_CASTILLO + 0.05f, zc}, (Vector3){n->ancho - 2.0f, 0.1f, fondo - 2.0f}, tex_losa, WHITE, MAT_PIEDRA, 2.0f);
 
@@ -596,7 +593,7 @@ void dibujar_castillo(const Nivel *n)
     dibujar_torre((Vector3){der - 0.5f, 0, frente - fondo + 0.5f}, 5.5f);
 }
 
-//El fondo detras del nivel: cielo y pasto alrededor afuera; adentro el resto del castillo (muros a la altura de arriba)
+//El fondo detras del nivel: cielo y pasto alrededor afuera
 void dibujar_fondo_3d(const Nivel *n)
 {
     float ancho = n->ancho + 2 * MARGEN_FONDO, largo = n->largo + 2 * MARGEN_FONDO;
@@ -609,7 +606,7 @@ void dibujar_fondo_3d(const Nivel *n)
         return;
     }
 
-    //Adentro: 4 bloques de muro alrededor del nivel, como si el castillo siguiera
+    //Adentro: muros alrededor del nivel
     Color oscuro = {120, 115, 110, 255};
     float m = MARGEN_FONDO_INTERIOR, a = 1.5f;
     luz_caja_baldosa((Vector3){0, a / 2, -n->largo / 2.0f - m / 2}, (Vector3){ancho, a, m}, tex_piedra, oscuro, MAT_PIEDRA, 2.0f);
@@ -669,7 +666,7 @@ void dibujar_hud(float x0, float y0)
     dibujar_vidas(x0, y0, heroe.vida_medios);
 }
 
-//Nombre del jugador y el cronometro (mm:ss) arriba a la derecha
+//Nombre del jugador y el cronometro
 void dibujar_cronometro(void)
 {
     int minutos = (int)tiempo_partida / 60;
@@ -683,7 +680,7 @@ void dibujar_exploracion(void)
 {
     Nivel *n = nivel_actual;
 
-    //Cielo afuera, oscuridad morada adentro (degradado de arriba hacia abajo)
+    //Cielo afuera, oscuridad morada adentro
     if (n->interior) DrawRectangleGradientV(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){28, 22, 38, 255}, (Color){8, 6, 12, 255});
     else DrawRectangleGradientV(0, 0, ANCHO_VENTANA, ALTO_VENTANA, (Color){120, 175, 230, 255}, (Color){215, 230, 240, 255});
 

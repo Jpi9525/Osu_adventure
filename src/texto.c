@@ -6,7 +6,7 @@
 static Font cinzel;
 static Font medieval;
 
-//Se cargan grandes y con mipmaps para que se vean bien tambien en chiquito
+//Grandes y con mipmaps para que se vean bien en chiquito
 static Font cargar(const char *archivo)
 {
     Font f = LoadFontEx(archivo, 72, NULL, 0);

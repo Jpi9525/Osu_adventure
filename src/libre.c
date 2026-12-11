@@ -17,7 +17,7 @@
 
 #define COLOR_FONDO (Color){35, 20, 45, 255}
 
-//Un mapa de la carpeta canciones/ (lo que dice el principio de su mapa.txt)
+//Un mapa de la carpeta canciones/
 typedef struct MapaLibre
 {
     char archivo[MAX_RUTA]; //el .txt de la partitura
@@ -44,7 +44,7 @@ static Partitura partitura;
 static int partitura_cargada = 0;
 static Music musica;
 static int musica_cargada = 0;
-static Ritmo ritmo; //reloj, notas, contadores y juicio (ritmo.c)
+static Ritmo ritmo; //reloj, notas, contadores y juicio
 static int pausa;
 static float vida; //de 0 a 1
 static int gano;
@@ -52,7 +52,7 @@ static char mensaje_subida[256];
 
 
 // 1.- LISTA DE CANCIONES
-//Lee lo de arriba del mapa.txt (clave=valor) y cuenta las notas
+//Lee lo de arriba del mapa.txt
 static int leer_mapa(MapaLibre *m, const char *ruta, const char *carpeta)
 {
     FILE *f = fopen(ruta, "r");
@@ -85,14 +85,14 @@ static int leer_mapa(MapaLibre *m, const char *ruta, const char *carpeta)
     return m->num_notas > 0;
 }
 
-//Las 3 canciones de la historia siempre estan (no cuentan para el ranking de la pagina)
+//Las 3 canciones de la historia siempre estan
 static const char *DEL_JUEGO[3][4] = {
     {"tutorial", "Himno a la alegria", "Beethoven", "facil"},
     {"nivel1", "En la gruta del rey de la montana", "Grieg", "normal"},
     {"nivel2", "Tocata y fuga en re menor", "Bach", "dificil"}
 };
 
-//Primero las del juego y luego cada carpeta de canciones/ que tenga un mapa.txt
+//Primero las del juego y luego las de canciones/
 static void buscar_mapas(void)
 {
     num_mapas = 0;
@@ -149,7 +149,7 @@ static void empezar_cancion(const MapaLibre *m)
     partitura_cargada = partitura_leer(&partitura, m->archivo);
     if (!partitura_cargada) return;
 
-    //Las del juego ya traen la ruta completa; en el zip la musica viene junto al mapa.txt (musica=cancion.ogg)
+    //Las del juego ya traen la ruta completa
     char ruta[MAX_RUTA];
     if (m->del_juego) snprintf(ruta, sizeof(ruta), "%s", partitura.archivo_musica);
     else snprintf(ruta, sizeof(ruta), "%s/%s", m->carpeta, GetFileName(partitura.archivo_musica));
@@ -179,7 +179,7 @@ static void cambiar_vida(int tipo)
     vida = fminf(fmaxf(vida, 0.0f), 1.0f);
 }
 
-//Termino la cancion (o se acabo la vida): se guarda el JSON y, con cuenta, se sube
+//Termino la cancion
 static void terminar_cancion(int victoria)
 {
     gano = victoria;
@@ -262,7 +262,7 @@ int libre_actualizar(float dt)
         return 0;
     }
 
-    //Lista: flechas para elegir, Enter para jugar, F5 para volver a leer la carpeta, Esc para salir
+    //Lista: flechas, Enter, F5 y Esc
     if (IsKeyPressed(KEY_ESCAPE)) return 1;
     if (IsKeyPressed(KEY_F5)) buscar_mapas();
     if (num_mapas == 0) return 0;
@@ -288,7 +288,7 @@ static void dibujar_lista(void)
         return;
     }
 
-    //Se ven 7 renglones; la lista se recorre para que el elegido siempre se vea
+    //Se ven 7 renglones
     int primero = elegido - FILAS_VISIBLES / 2;
     if (primero > num_mapas - FILAS_VISIBLES) primero = num_mapas - FILAS_VISIBLES;
     if (primero < 0) primero = 0;

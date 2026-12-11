@@ -28,7 +28,7 @@ typedef struct Cuadro
     Expresion cara_brujo;
 } Cuadro;
 
-//Donde va cada cuadro en la pagina (dos renglones, uno ancho y uno angosto)
+//Donde va cada cuadro en la pagina
 static const Rectangle MARCOS[CUADROS_POR_PAGINA] = {
     {30, 30, 720, 300}, {770, 30, 480, 300},
     {30, 350, 480, 300}, {530, 350, 720, 300}
@@ -83,7 +83,7 @@ static Color pixel_madera(int i, int j)
 
 
 // 2.- PIEZAS DE LAS ESCENAS
-//Un cuadro se queda en la pagina hasta que se llena, pero solo se mueve mientras es el cuadro actual
+//El cuadro solo se mueve mientras es el actual
 static float mover(float t)
 {
     return fminf(t, SEG_POR_CUADRO);
@@ -139,8 +139,7 @@ static void caballero(Vector3 pies, float giro, int caminando, float t, Rostro *
     caballero_dibujar(&a, pies, cara);
 }
 
-//El brujo de cuerpo completo: tunica, brazos y la misma cabeza del combate
-//brazos: 0 = abajo, 1 = arriba. derrotado: 0 = de pie, 1 = hincado y agachado
+//El brujo de cuerpo completo. brazos: 0 abajo, 1 arriba. derrotado: 0 de pie, 1 hincado
 static void brujo_completo(Vector3 pies, float giro, float brazos, float derrotado)
 {
     rlPushMatrix();
@@ -268,7 +267,7 @@ static void escena_maldicion(float t, int ancho, int alto)
         float brazos = fminf(t / 1.0f, 1.0f);
         brujo_completo((Vector3){1.2f, 0.0f, 0.0f}, -60.0f, brazos, 0.0f);
 
-        //La magia se junta arriba de la cabeza del brujo y viaja a la cara del heroe
+        //La magia viaja de las manos del brujo a la cara del heroe
         Vector3 manos = {1.15f, 2.2f, 0.05f};
         DrawSphere(manos, 0.1f + 0.1f * brazos + 0.03f * pulso, (Color){200, 130, 255, 255});
         Vector3 cara = {-1.0f, 1.5f, 0.35f};
@@ -337,7 +336,7 @@ static void escena_rayo(float t, int ancho, int alto)
         piso_pasto();
         camino();
 
-        //El arbol: despues del rayo se cae hacia el heroe (gira desde su base)
+        //El arbol: despues del rayo se cae hacia el heroe
         float caida = fminf(fmaxf((t - 1.7f) * 70.0f, 0.0f), 70.0f);
         rlPushMatrix();
             rlTranslatef(2.4f, 0.0f, -0.6f);
@@ -610,7 +609,7 @@ void cinematica_dibujar(void)
         float t = tiempo - aparecio[i];
         float entrada = fminf(t / ENTRADA, 1.0f); //0 a 1 mientras aparece
 
-        //Solo el cuadro actual se dibuja en su textura (se mueve). Los anteriores se quedan como estaban, como en un comic
+        //Solo el cuadro actual se dibuja en su textura
         if (i == actual)
         {
             BeginTextureMode(lienzos[lugar]);
@@ -619,7 +618,7 @@ void cinematica_dibujar(void)
             EndTextureMode();
         }
 
-        //La textura en la pagina (baja un poquito mientras aparece). El alto va negativo porque la textura sale de cabeza
+        //El alto va negativo porque la textura sale de cabeza
         Rectangle origen = {0, 0, m.width, -m.height};
         Rectangle destino = {m.x, m.y - 20.0f * (1.0f - entrada), m.width, m.height};
         DrawTexturePro(lienzos[lugar].texture, origen, destino, (Vector2){0, 0}, 0.0f, Fade(WHITE, entrada));

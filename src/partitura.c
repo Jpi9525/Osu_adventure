@@ -10,10 +10,10 @@
 static Partitura partituras[MAX_PARTITURAS];
 static int num_partituras = 0;
 
-//Si no se encuentra el archivo, se usa esta (sin notas): el combate dura lo que dure la cancion
+//Si no se encuentra el archivo, se usa esta
 static Partitura vacia = {"vacia", NULL, 0, 120.0f, 0.0f, ""};
 
-//Lee el .txt: primero bpm=, desfase= y musica=; luego un renglon por nota: beat x y
+//Lee el .txt: primero bpm=, desfase= y musica=
 int partitura_leer(Partitura *p, const char *ruta)
 {
     FILE *archivo = fopen(ruta, "r");
@@ -23,7 +23,7 @@ int partitura_leer(Partitura *p, const char *ruta)
         return 0;
     }
 
-    //Primera vuelta: contar las notas para pedir el arreglo del tamano exacto
+    //Primero se cuentan las notas para el malloc
     char linea[MAX_LINEA];
     int total = 0;
     while (fgets(linea, MAX_LINEA, archivo) != NULL)

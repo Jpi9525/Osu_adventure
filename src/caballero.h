@@ -1,14 +1,4 @@
-/*
-    El caballero del mapa (el heroe en la exploracion)
-
-    Esta hecho de piezas simples (cajas y esferas) unidas como un esqueleto:
-    cadera -> torso -> cabeza / hombros -> brazos -> antebrazos -> espada
-    cadera -> muslos -> espinillas -> botas
-
-    La jerarquia no se guarda en ninguna estructura de datos, sale del orden de rlPushMatrix y rlPopMatrix
-    (igual que glPushMatrix y glPopMatrix en GLUT): cada pieza se dibuja relativa a su padre, entonces si
-    el muslo gira, la espinilla y la bota giran con el sin hacer nada extra
-*/
+//El caballero del mapa
 
 #ifndef CABALLERO_H
 #define CABALLERO_H
@@ -20,8 +10,8 @@
 typedef struct AnimCaballero
 {
     float giro; //hacia donde mira (grados alrededor del eje Y, 0 = hacia +Z)
-    float fase; //avanza mientras camina, con ella se mueven brazos y piernas (seno)
-    float caminar; //0 = quieto, 1 = caminando (cambia poco a poco para que no brinque)
+    float fase; //avanza mientras camina, con ella se mueven brazos y piernas
+    float caminar; //0 = quieto, 1 = caminando
     float tiempo; //tiempo total, para la respiracion y la capa
 } AnimCaballero;
 

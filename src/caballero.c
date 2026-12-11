@@ -14,7 +14,7 @@ static Texture2D tex_malla; //la cota de malla de la cofia (anillos de metal)
 
 //1.- Texturas procedurales
 
-//Acero: mas claro arriba, con uniones entre placas cada 21 pixeles y remaches en las esquinas
+//Textura de la armadura
 static Color pixel_armadura(int i, int j)
 {
     float k = 1.1f - 0.25f * i / (TEX_CAB - 1);
@@ -39,7 +39,7 @@ static Color pixel_armadura(int i, int j)
     return multiplicar_color((Color){150, 155, 168, 255}, k);
 }
 
-//Tela: pliegues verticales con un seno, tejido de cuadritos y una orilla dorada abajo
+//Textura de la capa
 static Color pixel_capa(int i, int j)
 {
     if (i == 56) return (Color){70, 40, 20, 255}; //linea que separa la orilla
@@ -51,7 +51,7 @@ static Color pixel_capa(int i, int j)
     return multiplicar_color((Color){150, 28, 34, 255}, k);
 }
 
-//Cuero: cafe con manchas y una costura punteada arriba y abajo
+//Textura del cuero
 static Color pixel_cuero(int i, int j)
 {
     if ((i == 4 || i == 59) && j % 6 < 3) return (Color){170, 130, 90, 255};
@@ -59,7 +59,7 @@ static Color pixel_cuero(int i, int j)
     return multiplicar_color((Color){110, 72, 42, 255}, k);
 }
 
-//Cota de malla: anillos chiquitos (cada 4 pixeles) desfasados una fila si y una no
+//Textura de la malla
 static Color pixel_malla(int i, int j)
 {
     int desfase = ((i / 4) % 2) * 2;
@@ -92,7 +92,7 @@ void caballero_descargar(void)
 
 void caballero_reiniciar(AnimCaballero *a)
 {
-    a->giro = 45.0f; //la camara esta en (+x, +z), asi que 45 grados es mirando hacia ella
+    a->giro = 45.0f; //mirando hacia la camara
     a->fase = 0.0f;
     a->caminar = 0.0f;
     a->tiempo = 0.0f;
@@ -105,7 +105,7 @@ void caballero_animar(AnimCaballero *a, float mov_x, float mov_z, float dt)
 
     if (se_mueve)
     {
-        //atan2 da el angulo de la direccion. Giramos por el camino mas corto (nunca mas de 180 grados)
+        //atan2 da el angulo de la direccion
         float objetivo = atan2f(mov_x, mov_z) * RAD2DEG;
         float diferencia = fmodf(objetivo - a->giro + 540.0f, 360.0f) - 180.0f;
         float t = 12.0f * dt;
@@ -114,7 +114,7 @@ void caballero_animar(AnimCaballero *a, float mov_x, float mov_z, float dt)
         a->giro = fmodf(a->giro + 360.0f, 360.0f); //lo dejamos entre 0 y 360
     }
 
-    //caminar se acerca a 1 o a 0 poco a poco (lerp), asi pasa suave de quieto a caminando
+    //caminar se acerca a 1 o a 0 poco a poco
     float t = 8.0f * dt;
     if (t > 1.0f) t = 1.0f;
     a->caminar += ((se_mueve ? 1.0f : 0.0f) - a->caminar) * t;
@@ -143,7 +143,7 @@ static void dibujar_pierna(float lado, float angulo, float rodilla)
     rlPopMatrix();
 }
 
-//La espada en la mano: el mango, la guarda, la hoja y el pomo, todo a lo largo de +Z
+//La espada
 static void dibujar_espada(void)
 {
     luz_caja((Vector3){0, 0, 0}, (Vector3){0.045f, 0.045f, 0.15f}, tex_cuero, WHITE, MAT_CUERO); //mango
@@ -152,7 +152,7 @@ static void dibujar_espada(void)
     luz_caja((Vector3){0, 0, 0.42f}, (Vector3){0.07f, 0.018f, 0.62f}, tex_armadura, (Color){255, 255, 255, 255}, MAT_ACERO); //hoja
 }
 
-//Un brazo: hombrera redonda, brazo, codo y antebrazo (guante). El derecho trae la espada
+//Un brazo: hombrera redonda, brazo, codo y antebrazo
 static void dibujar_brazo(float lado, float angulo, float codo, int con_espada)
 {
     rlPushMatrix();
@@ -178,8 +178,7 @@ static void dibujar_brazo(float lado, float angulo, float codo, int con_espada)
     rlPopMatrix();
 }
 
-//La capa cuelga de la espalda en 5 tramos. Cada tramo se dobla un poco mas que el anterior,
-//y al caminar se levanta hacia atras y ondea con un seno
+//La capa cuelga de la espalda en 5 tramos
 static void dibujar_capa(const AnimCaballero *a)
 {
     const int TRAMOS = 5;
@@ -195,8 +194,7 @@ static void dibujar_capa(const AnimCaballero *a)
         float ny = y - cosf(angulo) * LARGO;
         float nz = z - sinf(angulo) * LARGO;
 
-        //Normal del tramo (hacia atras). La tela se ve por los dos lados, entonces en cada esquina
-        //se calcula la luz con la normal y con la contraria, y se queda la mas clara
+        //La tela se ve por los dos lados: se queda la luz mas clara de las dos normales
         Vector3 n = {0.0f, sinf(angulo), -cosf(angulo)};
         Vector3 p[4] = {{-ancho0, y, z}, {ancho0, y, z}, {ancho1, ny, nz}, {-ancho1, ny, nz}};
         float tu[4] = {0, 1, 1, 0};
@@ -223,17 +221,17 @@ static void dibujar_capa(const AnimCaballero *a)
         angulo += (3.0f + 5.0f * a->caminar + sinf(a->tiempo * 3.0f + i) * 2.0f) * DEG2RAD;
     }
     rlEnd();
-    rlSetTexture(rlGetTextureIdDefault()); //regresa a la textura blanca (ver usar_textura en luz.c)
+    rlSetTexture(rlGetTextureIdDefault()); //regresa a la textura blanca
 }
 
-//La cabeza: el craneo con la cofia de malla y enfrente la mascara (el mismo grafo del combate)
+//La cabeza: el craneo con la cofia de malla y enfrente la mascara
 static void dibujar_cabeza(Rostro *mascara)
 {
     rlPushMatrix();
         rlTranslatef(0.0f, 0.75f, 0.12f);
-        rlScalef(0.2f, 0.2f, 0.2f); //de aqui en adelante todo va en las medidas del rostro (de -1 a 1)
+        rlScalef(0.2f, 0.2f, 0.2f); //de aqui en adelante todo va en las medidas del rostro
 
-        //La parte de atras de la cabeza (el rostro solo trae la cofia de enfrente porque en el retrato no se ve atras)
+        //La parte de atras de la cabeza
         luz_esfera((Vector3){0.0f, 0.12f, -0.95f}, (Vector3){0.95f, 1.1f, 0.7f}, tex_malla, WHITE, MAT_MALLA);
         if (mascara != NULL)
         {
@@ -241,7 +239,7 @@ static void dibujar_cabeza(Rostro *mascara)
         }
         else
         {
-            //Sin mascara (en la cinematica, antes de la maldicion y al final): la cofia y la cara
+            //Sin mascara: la cofia y la cara
             luz_esfera((Vector3){0.0f, 0.14f, -0.62f}, (Vector3){0.98f, 1.16f, 0.48f}, tex_malla, WHITE, MAT_MALLA);
             luz_esfera((Vector3){0.0f, -0.08f, -0.22f}, (Vector3){0.62f, 0.78f, 0.42f}, (Texture2D){0}, (Color){225, 180, 150, 255}, MAT_CUERO);
             DrawSphere((Vector3){ 0.24f, 0.12f, 0.16f}, 0.08f, (Color){40, 30, 30, 255}); //ojos
@@ -261,8 +259,7 @@ void caballero_dibujar(const AnimCaballero *a, Vector3 pies, Rostro *mascara)
     //Sombra redonda en el piso para que no parezca que flota
     DrawCylinder((Vector3){pies.x, 0.005f, pies.z}, 0.42f, 0.42f, 0.01f, 20, (Color){0, 0, 0, 70});
 
-    //rlgl junta todo en un lote y lo dibuja despues, entonces antes de cambiar el estado de OpenGL hay que
-    //dibujar lo pendiente. Quitamos el "backface culling" porque la capa se tiene que ver por los dos lados
+    //Sin backface culling para que la capa se vea por los dos lados
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
 
@@ -290,7 +287,7 @@ void caballero_dibujar(const AnimCaballero *a, Vector3 pies, Rostro *mascara)
                 dibujar_capa(a);
                 dibujar_cabeza(mascara);
 
-                //Los brazos van al reves que las piernas. El derecho (con la espada) se mueve menos
+                //Los brazos van al reves que las piernas
                 dibujar_brazo( 1.0f, -s * 28.0f * cw, 15.0f, 0); //izquierdo
                 dibujar_brazo(-1.0f,  s * 12.0f * cw, 45.0f, 1); //derecho, con la espada
             rlPopMatrix();

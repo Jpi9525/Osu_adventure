@@ -1,6 +1,6 @@
 /*
     Este archivo implementa una pila de estados del juego, hecha con una lista enlazada
-    con el fin de que el juego pueda tener varios estados a la vez, y el que se dibuja 
+    con el fin de que el juego pueda tener varios estados a la vez, y el que se dibuja
     y se actualiza es el que esta en el TOPE de la pila
 
     El estado que esta en el TOPE de la pila es el que se actualiza y se dibuja.
@@ -14,7 +14,7 @@
 #ifndef PILA_ESTADOS_H
 #define PILA_ESTADOS_H
 
-//Todos los estados posibles del juego 
+//Todos los estados posibles del juego
 typedef enum Estado
 {
     ESTADO_MENU,

@@ -27,7 +27,7 @@ int partida_puntaje_total(void)
     return total;
 }
 
-//Precision de toda la partida con la misma formula del juego: puntaje / (notas * 300) * 100
+//Precision de toda la partida: puntaje / (notas * 300) * 100
 static float precision_total(void)
 {
     int notas = 0;
@@ -36,12 +36,12 @@ static float precision_total(void)
     return partida_puntaje_total() * 100.0f / (notas * 300.0f);
 }
 
-//Crea partidas/partida_<jugador>_<fecha>.json y escribe el inicio del JSON (jugador, fecha y modo)
+//Crea partidas/partida_<jugador>_<fecha>.json y escribe el inicio del JSON
 static FILE *empezar_json(const char *modo)
 {
     if (!DirectoryExists(CARPETA_PARTIDAS)) MakeDirectory(CARPETA_PARTIDAS);
 
-    //La fecha: una para el nombre del archivo y otra en formato ISO para el JSON (MongoDB la convierte a Date)
+    //Fecha para el nombre del archivo y para el JSON
     time_t ahora = time(NULL);
     struct tm *t = localtime(&ahora);
     char fecha_archivo[32], fecha_iso[32];
@@ -56,7 +56,7 @@ static FILE *empezar_json(const char *modo)
         return NULL;
     }
 
-    //El nombre no necesita escaparse: en la pantalla del nombre solo se aceptan letras, numeros y _
+    //El nombre solo trae letras, numeros y _
     fprintf(f, "{\n");
     fprintf(f, "  \"jugador\": \"%s\",\n", jugador);
     fprintf(f, "  \"fecha\": \"%s\",\n", fecha_iso);
@@ -89,7 +89,7 @@ const char *partida_exportar(int gano, float duracion_seg)
     return ruta_guardada;
 }
 
-//Modo libre: un mapa de la pagina (mapa_id) y los contadores de toda la cancion
+//Modo libre: un mapa de la pagina
 const char *partida_exportar_libre(const char *mapa_id, int gano, float duracion_seg, int perfectos, int buenos, int fallos)
 {
     FILE *f = empezar_json("libre");

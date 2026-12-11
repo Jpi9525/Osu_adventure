@@ -1,9 +1,4 @@
-/*
-    El ritmo: lo que tienen igual el combate de la historia y el modo libre
-    El reloj de la cancion, las notas de la partitura, calificar cada nota (perfecto, bien o fallo),
-    el puntaje, la precision, la calificacion y dibujar las notas con su anillo
-    Las notas de las partituras estan en el area de ritmo del combate (AREA_MAPA); cada quien dice donde se dibujan
-*/
+//Lo del ritmo (lo usan el combate y el modo libre)
 #ifndef RITMO_H
 #define RITMO_H
 
@@ -14,7 +9,7 @@
 #define VENTANA_PERFECTO 0.08f //error maximo para perfecto
 #define VENTANA_BIEN 0.18f //error maximo para bien
 #define DURACION_JUICIO 0.6f //cuanto se ve el texto PERFECTO/BIEN/FALLO
-#define AREA_MAPA (Rectangle){555, 175, 550, 370} //donde estan las coordenadas de las notas (igual que en la base de datos)
+#define AREA_MAPA (Rectangle){555, 175, 550, 370} //donde estan las coordenadas de las notas
 
 typedef struct Ritmo
 {

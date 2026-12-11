@@ -1,8 +1,4 @@
-/*
-    Modo libre: un osu en chiquito con los mapas que se descargan de la pagina (rama bda)
-    Cada mapa es una carpeta dentro de canciones/ con su mapa.txt y su cancion.ogg (como viene en el zip)
-    Tiene 3 pantallas: la lista de canciones, la cancion (toda la pantalla para las notas) y el resultado
-*/
+//Modo libre
 #ifndef LIBRE_H
 #define LIBRE_H
 

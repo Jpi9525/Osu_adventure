@@ -25,25 +25,25 @@ typedef enum Expresion
     EXPRESION_TRISTE
 } Expresion;
 
-//Un rostro en particular: sus posiciones actuales, a donde se esta moviendo y como se ve
+//Un rostro: brujo o mascara
 typedef struct Rostro
 {
     Vector3 actual[N_VERTICES]; //lo que se dibuja ahorita
-    Vector3 objetivo[N_VERTICES]; //la expresion a la que se esta moviendo (se acerca poco a poco)
+    Vector3 objetivo[N_VERTICES]; //la expresion a la que se esta moviendo
     Expresion expresion;
-    int es_mascara; //1 = la mascara del heroe (morada con grietas), 0 = la cara del brujo
+    int es_mascara; //1 = la mascara del heroe
     Texture2D textura; //textura procedural (se genera con codigo)
     RenderTexture2D lienzo; //aqui se dibuja el rostro en 3D para luego pegarlo en el retrato
 } Rostro;
 
-void rostro_iniciar_grafo(void); //construye el grafo una sola vez (profundidad, Delaunay y aristas)
+void rostro_iniciar_grafo(void); //construye el grafo una sola vez
 void rostro_imprimir_resumen(void); //muestra en consola cuantos vertices, aristas y triangulos tiene
 
 void rostro_crear(Rostro *r, int es_mascara); //genera su textura y su lienzo (despues de InitWindow)
 void rostro_destruir(Rostro *r); //libera la textura y el lienzo
 void rostro_poner_expresion(Rostro *r, Expresion e); //cambia la expresion objetivo
 void rostro_actualizar(Rostro *r, float dt); //acerca los puntos actuales a los de la expresion
-void rostro_dibujar_3d(Rostro *r); //dibuja la cabeza y la malla con la matriz actual (sirve para el caballero del mapa)
+void rostro_dibujar_3d(Rostro *r); //dibuja la cabeza y la malla con la matriz actual
 void rostro_dibujar_en_lienzo(Rostro *r, float giro); //dibuja el rostro en 3D dentro de su lienzo
 
 #endif

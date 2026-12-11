@@ -1,10 +1,4 @@
-/*
-    La partida del modo historia: el nombre del jugador, el resultado de cada nivel y el JSON que se exporta
-
-    El JSON tiene los mismos campos que valida el $jsonSchema de la coleccion "partidas" en la base de datos
-    (rama bda). Solo cambia que aqui va el nombre del jugador y alla se guarda su jugador_id:
-    Streamlit busca (o crea) al jugador por su nombre al subir el archivo
-*/
+//La partida y su JSON
 
 #ifndef PARTIDA_H
 #define PARTIDA_H
@@ -14,7 +8,7 @@
 #define MAX_NIVELES_PARTIDA 6 //igual que maxItems del arreglo niveles en la base de datos
 #define CARPETA_PARTIDAS "partidas"
 
-//Lo que paso en un nivel (un elemento del arreglo "niveles" del JSON)
+//Lo que paso en un nivel
 typedef struct ResultadoNivel
 {
     char nivel_id[48]; //tutorial, nivel_1, nivel_2 (el _id de la coleccion niveles)

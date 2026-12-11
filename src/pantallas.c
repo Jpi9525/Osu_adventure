@@ -1,6 +1,4 @@
-/*
-    Las pantallas que no son el mapa ni el combate: tutorial, resultado, pausa, menu y nombre (con cuenta o invitado)
-*/
+//Menu, nombre, pausa, tutorial y resultado
 #include "juego.h"
 
 //Los textos del tutorial
@@ -383,8 +381,7 @@ void dibujar_menu(void)
 
 
 //Estado: NOMBRE
-//Usuario: letras, numeros y _ (3 a 20), igual que en la base de datos (pattern ^[A-Za-z0-9_]+$). El espacio se escribe como _
-//Contrasena: si se deja vacia se juega como invitado (la partida solo se guarda en la compu)
+//Usuario: letras, numeros y _ (como en la base de datos). Contrasena vacia = invitado
 void empezar_partida(void)
 {
     memset(clave_jugador, 0, sizeof(clave_jugador)); //la contrasena ya no se necesita aqui
@@ -407,7 +404,7 @@ void empezar_partida(void)
 
 void actualizar_nombre(void)
 {
-    //El frame pasado se dibujo "Conectando...", ahora si se llama al puente (tarda un poco)
+    //Ya se dibujo "Conectando...", ahora si el puente
     if (conectando)
     {
         conectando = 0;
@@ -463,7 +460,7 @@ void actualizar_nombre(void)
         return;
     }
 
-    //Enter en el usuario pasa a la contrasena; en la contrasena: vacia = invitado, con algo = se revisa con el puente
+    //Enter: del usuario pasa a la contrasena, contrasena vacia = invitado
     if (IsKeyPressed(KEY_ENTER))
     {
         error_nombre[0] = '\0';
@@ -480,7 +477,7 @@ void dibujar_campo(Rectangle caja, const char *etiqueta, const char *texto, int 
     texto_dibujar(etiqueta, (int)caja.x, (int)caja.y - 30, 24, activo ? RAYWHITE : GRAY);
     DrawRectangleRec(caja, (Color){20, 12, 28, 255});
     DrawRectangleLinesEx(caja, 3, activo ? PINK : DARKGRAY);
-    texto_dibujar(texto, (int)caja.x + 20, (int)caja.y + 14, 34, RAYWHITE); //34 para que salga en MedievalSharp (se ven mayusculas y minusculas)
+    texto_dibujar(texto, (int)caja.x + 20, (int)caja.y + 14, 34, RAYWHITE); //34 para que salga en MedievalSharp
     if (activo && ((int)(GetTime() * 2)) % 2 == 0) //cursor que parpadea
     {
         texto_dibujar("_", (int)caja.x + 24 + texto_medir(texto, 34), (int)caja.y + 14, 34, PINK);

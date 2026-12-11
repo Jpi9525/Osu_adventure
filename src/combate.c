@@ -1,7 +1,4 @@
-/*
-    El combate de ritmo de la historia: la musica, empezar/ganar/perder, el espadazo, los ataques del enemigo y los retratos
-    Las notas, calificar y el puntaje estan en ritmo.c (los comparte con el modo libre)
-*/
+//Combate de ritmo
 #include "juego.h"
 
 static Enemigo *enemigo_actual = NULL; //contra quien estamos peleando
@@ -22,14 +19,14 @@ static const float RADIO_CARA_HEROE = 60.0f;
 static const Rectangle AREA_RITMO = {420, 40, 820, 640};
 
 
-//Ataques del enemigo (arreglo fijo, cada uno usa una casilla libre)
+//Ataques del enemigo
 static Ataque ataques[MAX_ATAQUES];
 //Espadazo del heroe
 static float tiempo_tajo = -1.0f; //-1 = no hay espadazo
 static int tajo_pego = 0;
 static float marca_corte = 0.0f;
 
-//Cuanto le dura la expresion a cada cara y la sacudida de los retratos al recibir golpe
+//Tiempos de las expresiones y la sacudida
 static float tiempo_expresion = 0.0f;
 static float tiempo_expresion_brujo = 0.0f;
 static float sacudida_enemigo = 0.0f;
@@ -57,7 +54,7 @@ void empezar_musica(const char *archivo)
     musica_cargada = IsAudioDeviceReady() && IsMusicValid(musica_combate);
     musica_pausada = 0;
 
-    //Si se pudo leer el archivo pero no hay bocinas, se libera de una vez (si no, se quedaba la memoria)
+    //Si se pudo leer el archivo pero no hay bocinas, se libera de una vez
     if (!musica_cargada && IsMusicValid(musica_combate)) UnloadMusicStream(musica_combate);
 
     if (musica_cargada)
@@ -108,7 +105,7 @@ void mostrar_resultado(int gano, int con_puntos)
     pila_push(&pila, ESTADO_RESULTADO);
 }
 
-//Guarda el resultado del nivel actual en la partida (para el JSON)
+//Guarda el resultado del nivel actual en la partida
 void guardar_resultado_nivel(int gano)
 {
     ResultadoNivel r;
@@ -124,7 +121,7 @@ void guardar_resultado_nivel(int gano)
     partida_agregar_nivel(r);
 }
 
-//Con cuenta: el puente sube el JSON a la base de datos. Si falla, el JSON se queda en la compu
+//Con cuenta: el puente sube el JSON a la base de datos
 void subir_partida(void)
 {
     if (!cuenta_activa())
@@ -152,7 +149,7 @@ void ganar_combate(void)
     enemigo_actual = NULL;
     pila_pop(&pila);
 
-    //Si era el ultimo nivel: despues del resultado va la cinematica final y luego el menu
+    //Ultimo nivel: resultado, cinematica final y menu
     if (nivel_actual != NULL && nivel_actual->siguiente == NULL)
     {
         pila_vaciar(&pila);
@@ -189,7 +186,7 @@ void cambiar_expresion_heroe(Expresion e, float duracion)
     tiempo_expresion = duracion;
 }
 
-//Lo mismo para la cara del brujo (solo si el enemigo es el brujo)
+//Lo mismo para la cara del brujo
 void cambiar_expresion_brujo(Expresion e, float duracion)
 {
     if (enemigo_actual == NULL || !enemigo_actual->es_brujo) return;
@@ -426,7 +423,7 @@ void actualizar_combate(float dt)
         }
     }
 
-    int tipo = ritmo_clic(&ritmo); //cuenta la nota; aqui solo van el espadazo, el ataque y las caras
+    int tipo = ritmo_clic(&ritmo); //cuenta la nota
     if (tipo >= 0) efectos_nota(tipo);
 
     actualizar_ataques(dt);

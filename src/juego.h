@@ -3,7 +3,7 @@
 
 #include "raylib.h"
 #include <math.h>
-#include <stdio.h> 
+#include <stdio.h>
 #include <string.h> //para strcmp
 #include <stdlib.h> //para abs
 #include "pila_estados.h" //pila de estados del juego
@@ -13,7 +13,7 @@
 #include "cuenta.h" //entrar con cuenta y subir la partida (puente de Python)
 #include "texto.h" //las fuentes Cinzel y MedievalSharp
 #include "libre.h" //modo libre con los mapas de la pagina
-#include "ritmo.h" //notas, calificar y puntaje (lo comparten el combate y el modo libre)
+#include "ritmo.h" //notas, calificar y puntaje
 #include "rlgl.h" //rlPushMatrix y rlRotatef (la palanca)
 #include "luz.h" //iluminacion, materiales y piezas con luz
 #include "nivel.h" //niveles leidos de .txt en una lista ligada
@@ -34,8 +34,7 @@
 #define PROFUNDIDAD_CASTILLO 10.0f //que tan largo es el castillo detras de la fachada del patio
 #define ALTO_CASTILLO 3.6f
 
-//Iluminacion. Afuera (patio): LUZ_AMBIENTE y SOL_INTENSIDAD. Adentro del castillo: las de INTERIOR.
-//Las antorchas se ponen con una A en los muros del .txt
+//Luces de afuera (patio) y de adentro del castillo (INTERIOR)
 #define LUZ_AMBIENTE 0.30f
 #define SOL_DIRECCION (Vector3){0.2f, 1.0f, 0.5f} //de donde viene el sol
 #define SOL_COLOR (Color){255, 244, 220, 255}
@@ -124,7 +123,7 @@ extern Nivel *nivel_actual;
 extern int juego_terminado; //1 = vencio al ultimo enemigo y vio la cinematica final
 extern int cinematica_final; //1 = la cinematica que se esta viendo es la del final
 extern const Vector3 DISTANCIA_CAMARA; //distancia fija de la camara al heroe
-extern Ritmo ritmo; //reloj, notas, contadores y juicio del combate (ritmo.c)
+extern Ritmo ritmo; //reloj, notas, contadores y juicio del combate
 extern int pantalla_tutorial;
 extern float tiempo_tutorial;
 extern Enemigo *enemigo_tutorial;

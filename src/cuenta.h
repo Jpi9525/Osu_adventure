@@ -1,8 +1,4 @@
-/*
-    Cuenta del jugador. El juego no se conecta a MongoDB: le pide al puente de Python (scripts/puente.py de la rama bda)
-    que revise la contrasena y que suba la partida. La ruta de la carpeta bda va en puente.txt (no se sube a git)
-    El usuario y la contrasena se mandan por la entrada estandar del puente, nunca en la linea de comandos
-*/
+//Cuenta del jugador (habla con el puente de python)
 #ifndef CUENTA_H
 #define CUENTA_H
 

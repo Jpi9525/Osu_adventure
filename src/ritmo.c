@@ -67,7 +67,7 @@ static void calificar(Ritmo *r, int tipo)
     r->nota_actual++;
 }
 
-//Clic (o Z / X) encima de la siguiente nota: se califica segun que tan lejos del golpe fue
+//Clic, Z o X sobre la siguiente nota
 int ritmo_clic(Ritmo *r)
 {
     int pico = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_Z) || IsKeyPressed(KEY_X);
@@ -114,7 +114,7 @@ const char *ritmo_calificacion(float precision)
     return "D";
 }
 
-//Una nota: el circulo aparece poco a poco y el anillo se cierra hasta su borde justo en el golpe
+//Una nota con su anillo que se cierra
 static void dibujar_nota(const Ritmo *r, int n)
 {
     float falta = ritmo_tiempo_nota(r, n) - r->tiempo;
@@ -131,7 +131,7 @@ static void dibujar_nota(const Ritmo *r, int n)
 
 void ritmo_dibujar(const Ritmo *r)
 {
-    //Las que ya aparecieron: una linea hacia la que sigue y se dibujan de atras para adelante
+    //Se dibujan de atras para adelante
     int ultima = r->nota_actual;
     while (ultima + 1 < r->partitura->num_notas && ritmo_tiempo_nota(r, ultima + 1) - r->tiempo <= TIEMPO_APARICION) ultima++;
     if (r->nota_actual < r->partitura->num_notas && ritmo_tiempo_nota(r, r->nota_actual) - r->tiempo <= TIEMPO_APARICION)

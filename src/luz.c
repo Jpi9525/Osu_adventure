@@ -28,7 +28,7 @@ static float base_antorcha[MAX_ANTORCHAS]; //intensidad sin parpadeo
 static int num_antorchas = 0;
 static Vector3 hacia_camara = {0.577f, 0.577f, 0.577f};
 
-//Las del retrato (fijas: de frente, arriba a la izquierda, sin antorcha)
+//Las del retrato
 static const Luz SOL_RETRATO = {{-0.42f, 0.55f, 0.72f}, {255, 255, 255, 255}, 0.8f, 0.0f};
 static int en_retrato = 0;
 
@@ -76,7 +76,7 @@ void luz_agregar_antorcha(Vector3 pos, Color color, float intensidad, float alca
     num_antorchas++;
 }
 
-//Cada antorcha parpadea con dos senos; el desfase i hace que no parpadeen todas igual
+//Cada antorcha parpadea con dos senos
 void luz_parpadear_antorchas(float t)
 {
     for (int i = 0; i < num_antorchas; i++)
@@ -138,7 +138,7 @@ void luz_terminar_retrato(void)
 
 //2.- El calculo de la luz (Blinn-Phong)
 
-//Suma lo que aporta una luz: difusa (n . L) y especular (n . H, con H = mitad entre la luz y la camara)
+//Suma la difusa (n . L) y la especular (n . H) de una luz
 static void sumar_luz(Luz l, Vector3 L, float fuerza, Vector3 n, Vector3 V, MaterialLuz m, float dif[3], float esp[3])
 {
     float d = punto(n, L);
@@ -175,7 +175,7 @@ static Color luz_mundo(Vector3 p, Vector3 n, MaterialLuz m, Color base)
     {
         sumar_luz(sol, sol.vector, sol.intensidad, n, hacia_camara, m, dif, esp);
 
-        //Las antorchas: entre mas lejos, menos ilumina (atenuacion cuadratica hasta llegar al alcance)
+        //Las antorchas: entre mas lejos, menos ilumina
         for (int i = 0; i < num_antorchas; i++)
         {
             Luz a = antorchas[i];
@@ -201,7 +201,7 @@ static Color luz_mundo(Vector3 p, Vector3 n, MaterialLuz m, Color base)
     return (Color){final[0], final[1], final[2], base.a};
 }
 
-//Lo mismo que luz_local pero con la matriz ya leida (asi una caja la lee una vez y no en cada vertice)
+//Lo mismo que luz_local pero con la matriz ya leida
 static Color luz_con_matriz(Matrix t, Vector3 p, Vector3 n, MaterialLuz m, Color base)
 {
 
@@ -210,7 +210,7 @@ static Color luz_con_matriz(Matrix t, Vector3 p, Vector3 n, MaterialLuz m, Color
                   t.m1 * p.x + t.m5 * p.y + t.m9 * p.z + t.m13,
                   t.m2 * p.x + t.m6 * p.y + t.m10 * p.z + t.m14};
 
-    //La normal es una direccion: solo se rota (sin traslacion) y se vuelve a normalizar
+    //La normal es una direccion: solo se rota
     Vector3 nm = normalizar((Vector3){t.m0 * n.x + t.m4 * n.y + t.m8 * n.z,
                                       t.m1 * n.x + t.m5 * n.y + t.m9 * n.z,
                                       t.m2 * n.x + t.m6 * n.y + t.m10 * n.z});
@@ -220,15 +220,14 @@ static Color luz_con_matriz(Matrix t, Vector3 p, Vector3 n, MaterialLuz m, Color
 
 Color luz_local(Vector3 p, Vector3 n, MaterialLuz m, Color base)
 {
-    //La matriz acumulada (rlPushMatrix, rlTranslatef, rlRotatef...). Es la misma que usa rlVertex3f
+    //La matriz acumulada
     return luz_con_matriz(rlGetMatrixTransform(), p, n, m, base);
 }
 
 
 //3.- Piezas con luz
 
-//rlSetTexture(0) no basta: si el dibujo anterior tambien era de triangulos, rlgl lo junta en el mismo lote
-//y se queda con la textura de antes. Con el id de la textura blanca por defecto si se separa
+//Con rlSetTexture(0) rlgl se queda con la textura anterior, por eso se usa la blanca
 static void usar_textura(Texture2D tex)
 {
     rlSetTexture(tex.id != 0 ? tex.id : rlGetTextureIdDefault());
@@ -241,8 +240,7 @@ static void poner_color(Color c)
 
 #define MAX_BALDOSAS 64 //una cara se parte en maximo 64 x 64 baldosas
 
-//Una cara de la caja. Se parte en baldosas de 1x1 (asi en un muro largo la textura se repite y la antorcha
-//ilumina solo la parte cercana). La luz se calcula en cada esquina y OpenGL mezcla los colores (Gouraud)
+//Una cara de la caja partida en baldosas de 1x1
 static void cara(Matrix t, Vector3 o, Vector3 du, Vector3 dv, Vector3 n, Color color, MaterialLuz m, float baldosa)
 {
     static Color esquinas[(MAX_BALDOSAS + 1) * (MAX_BALDOSAS + 1)]; //static: no se crea en cada llamada
@@ -254,7 +252,7 @@ static void cara(Matrix t, Vector3 o, Vector3 du, Vector3 dv, Vector3 n, Color c
     if (nu > MAX_BALDOSAS) nu = MAX_BALDOSAS;
     if (nv > MAX_BALDOSAS) nv = MAX_BALDOSAS;
 
-    //Primero la luz de cada esquina de la rejilla (cada esquina la comparten hasta 4 baldosas, se calcula una vez)
+    //Primero la luz de cada esquina de la rejilla
     for (int i = 0; i <= nu; i++)
     {
         for (int j = 0; j <= nv; j++)
@@ -288,15 +286,14 @@ static void cara(Matrix t, Vector3 o, Vector3 du, Vector3 dv, Vector3 n, Color c
     }
 }
 
-//Caja con textura (raylib 6 ya no trae DrawCubeTexture, entonces la hacemos con rlgl, cara por cara).
-//baldosa = cada cuanto se parte cada cara (1 = baldosas de 1x1; el fondo usa mas grandes para ir mas rapido)
+//Caja con textura
 void luz_caja_baldosa(Vector3 c, Vector3 t, Texture2D tex, Color color, MaterialLuz m, float baldosa)
 {
     float x0 = c.x - t.x / 2, x1 = c.x + t.x / 2;
     float y0 = c.y - t.y / 2, y1 = c.y + t.y / 2;
     float z0 = c.z - t.z / 2, z1 = c.z + t.z / 2;
 
-    rlPushMatrix(); //asegura que rlGetMatrixTransform tenga la matriz correcta aunque nos llamen sin push
+    rlPushMatrix();
     Matrix mt = rlGetMatrixTransform();
     usar_textura(tex); //con 0 se usa la textura blanca (color solido)
     rlBegin(RL_TRIANGLES);
@@ -316,7 +313,7 @@ void luz_caja(Vector3 c, Vector3 t, Texture2D tex, Color color, MaterialLuz m)
     luz_caja_baldosa(c, t, tex, color, m, 1.0f);
 }
 
-//Elipsoide con textura y luz por cara. Se arma con paralelos y meridianos (como un globo terraqueo)
+//Elipsoide con textura y luz por cara
 void luz_esfera(Vector3 c, Vector3 r, Texture2D tex, Color color, MaterialLuz m)
 {
     const int PARALELOS = 10, MERIDIANOS = 14;
@@ -339,7 +336,7 @@ void luz_esfera(Vector3 c, Vector3 r, Texture2D tex, Color color, MaterialLuz m)
                 {cosf(a1) * sinf(b0), sinf(a1), cosf(a1) * cosf(b0)}
             };
 
-            //Normal del pedazo: la direccion de su centro, dividida entre el radio (asi sirve tambien para elipsoides)
+            //Normal del pedazo: la direccion de su centro, dividida entre el radio
             float am = (a0 + a1) / 2, bm = (b0 + b1) / 2;
             Vector3 dir = {cosf(am) * sinf(bm), sinf(am), cosf(am) * cosf(bm)};
             Vector3 n = {dir.x / r.x, dir.y / r.y, dir.z / r.z};
@@ -363,7 +360,7 @@ void luz_esfera(Vector3 c, Vector3 r, Texture2D tex, Color color, MaterialLuz m)
 }
 
 
-//Cilindro (o cono si radio_arriba es 0) con textura y luz por vertice. base = centro de la tapa de abajo
+//Cilindro (o cono si radio_arriba es 0) con textura y luz por vertice
 void luz_cilindro(Vector3 base, float radio_abajo, float radio_arriba, float alto, Texture2D tex, Color color, MaterialLuz m)
 {
     const int LADOS = 14;
