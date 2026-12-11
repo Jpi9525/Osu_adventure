@@ -11,7 +11,7 @@
 #define ALTO_PUERTA 2.2f
 #define ALTO_TORRE_ESQUINA 5.5f
 
-//Quita el salto de linea del final (\n en Linux, \r\n en Windows)
+//Quita el salto de linea del final 
 static void quitar_salto(char *s)
 {
     int n = (int)strlen(s);

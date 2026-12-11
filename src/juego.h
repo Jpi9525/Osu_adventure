@@ -1,13 +1,9 @@
-/*
-    Lo que comparten los archivos del juego: librerias, constantes, estructuras,
-    las variables que usan varios estados (estan en main.c) y las funciones de cada archivo
-*/
 #ifndef JUEGO_H
 #define JUEGO_H
 
 #include "raylib.h"
 #include <math.h>
-#include <stdio.h> //para NULL y printf
+#include <stdio.h> 
 #include <string.h> //para strcmp
 #include <stdlib.h> //para abs
 #include "pila_estados.h" //pila de estados del juego
@@ -85,10 +81,6 @@ typedef struct Heroe
     AnimCaballero anim; //giro y animacion del caballero
 } Heroe;
 
-//Pared, TipoPared y TipoAtaque ahora estan en nivel.h (los usa el lector de niveles)
-
-//NotaPartitura y Partitura ahora estan en partitura.h
-
 //Un ataque del enemigo que baja hacia el heroe
 typedef struct Ataque
 {
@@ -124,7 +116,7 @@ typedef struct PantallaTutorial
     const char *linea2;
 } PantallaTutorial;
 
-//Variables compartidas (definidas en main.c)
+//Variables compartidas
 extern PilaEstados pila; //en que estado esta el juego
 extern Heroe heroe;
 extern Nivel *primer_nivel;
